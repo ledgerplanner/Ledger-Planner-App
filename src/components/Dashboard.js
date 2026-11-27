@@ -530,7 +530,7 @@ export default function Dashboard({
               else if (pd === "Week 4") expectedDateStr = `Days 22-${lastDayOfMonth}`;
             } else if (isUnsetPaydayGroup) {
               totalExpectedIncome = 0;
-              expectedDateStr = hasAnyPaydaySet && projectedUnsetPaydayStr ? projectedUnsetPaydayStr.toUpperCase() : "";
+              expectedDateStr = "";
             } else {
               const pdMillis = parseLocalDate(pdSettings.date);
               const hasPaydayArrived = pdMillis > 0 && pdMillis <= todayMidnightMillis;
@@ -553,9 +553,9 @@ export default function Dashboard({
                 className={`shrink-0 w-52 p-5 rounded-[1.75rem] border cursor-pointer active:scale-95 transition-all flex flex-col justify-between h-44 ${pd === "Due Now" ? (isDarkMode ? "bg-red-900/10 border-red-900/40 shadow-md" : "bg-red-50 border-red-100 shadow-[0_4px_20px_rgba(239,68,68,0.1)]") : (isDarkMode ? "bg-[#1E293B] border-slate-700 shadow-md" : "bg-white/90 backdrop-blur-sm border-white/60 shadow-[0_8px_30px_rgba(0,0,0,0.04)]")}`}
               >
                 
-                <div className="flex justify-between items-center w-full gap-1">
+                <div className={`flex items-center w-full gap-1 ${isUnsetPaydayGroup ? "justify-center text-center" : "justify-between"}`}>
                   <h4 className={`text-[10px] font-black uppercase tracking-widest truncate ${pd === "Due Now" ? "text-red-500" : "text-slate-400"}`}>{pd}</h4>
-                  {expectedDateStr && (
+                  {!isUnsetPaydayGroup && expectedDateStr && (
                     <span className={`text-[9px] font-black uppercase tracking-widest shrink-0 ${isDarkMode ? "text-slate-500" : "text-slate-400"}`}>{expectedDateStr}</span>
                   )}
                 </div>
@@ -645,7 +645,7 @@ export default function Dashboard({
               else if (payday === "Week 3") expectedDateStr = "Days 15-21";
               else if (payday === "Week 4") expectedDateStr = `Days 22-${lastDayOfMonth}`;
             } else if (isUnsetPaydayGroup) {
-              expectedDateStr = hasAnyPaydaySet && projectedUnsetPaydayStr ? projectedUnsetPaydayStr : "";
+              expectedDateStr = hasAnyPaydaySet && projectedUnsetPaydayStr ? projectedUnsetPaydayStr : "Unscheduled";
             } else {
               const pdSettings = paydayConfig?.[payday] || {};
               expectedDateStr = isDueNow ? "Currently Due" : formatPaydayDateStr(pdSettings.date);

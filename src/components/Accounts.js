@@ -193,6 +193,7 @@ export default function Accounts({
   const maxChartVal = Math.max(...historyData.map((d) => Math.abs(d.val)), 1);
   const activeDataPoint = historyData[activeChartNode] || historyData[historyData.length - 1];
   const isNetWorthNegative = activeDataPoint?.val < 0;
+  const isViewingCurrentMonth = activeDataPoint?.offset === 0;
 
   let daysUntilNextPayday = 0;
   let hasValidPayday = false;
@@ -366,15 +367,17 @@ export default function Accounts({
             </p>
           </div>
 
-          {!isEntrepreneurMode && hasValidPayday && (
+          {!isEntrepreneurMode && isViewingCurrentMonth && (
             <div className={`mt-3 px-4 py-2 rounded-xl border shadow-sm font-black text-[10px] uppercase tracking-widest transition-all ${
-              isNetWorthNegative && !isPaydayToday
+              !hasValidPayday || (isNetWorthNegative && !isPaydayToday)
                 ? (isDarkMode ? 'bg-slate-800/80 text-slate-400 border-slate-700' : 'bg-slate-50 text-slate-500 border-slate-200')
                 : (isDarkMode ? 'bg-emerald-900/30 text-emerald-400 border-emerald-900/50 drop-shadow-[0_0_12px_rgba(16,185,129,0.7)]' : 'bg-emerald-50 text-emerald-600 border-emerald-200 drop-shadow-[0_0_12px_rgba(16,185,129,0.7)]')
             }`}>
-              {isPaydayToday
-                ? "🎉 Congrats, today is Payday!"
-                : `That's ${currencySymbol}${isNetWorthNegative ? "0.00" : Math.max(0, calculatedDailyRate).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} / Day Until PayDay`}
+              {!hasValidPayday
+                ? "Set Payday to See Daily Rate"
+                : isPaydayToday
+                  ? "🎉 Congrats, today is Payday!"
+                  : `That's ${currencySymbol}${isNetWorthNegative ? "0.00" : Math.max(0, calculatedDailyRate).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} / Day Until PayDay`}
             </div>
           )}
         </div>
@@ -565,7 +568,11 @@ export default function Accounts({
                               </p>
                            </div>
                            <button 
-                             onClick={(e) => { e.stopPropagation(); setSelectedAccount(acc); setEditAccountBalance(acc.balance.toString()); }}
+                             onClick={(e) => {
+                               e.stopPropagation();
+                               setSelectedAccount(acc);
+                               if (typeof setEditAccountBalance === "function") setEditAccountBalance(acc.balance.toString());
+                             }}
                              className={`p-2 shrink-0 rounded-full transition-all active:scale-95 ${isDarkMode ? "hover:bg-slate-700 text-slate-500 hover:text-slate-300" : "hover:bg-slate-100 text-slate-400 hover:text-slate-600"}`}
                            >
                               <Edit2 size={16} strokeWidth={2.5} />
@@ -638,7 +645,11 @@ export default function Accounts({
                               </div>
                            </div>
                            <button 
-                             onClick={(e) => { e.stopPropagation(); setSelectedAccount(goal); setEditAccountBalance(goal.balance.toString()); }}
+                             onClick={(e) => {
+                               e.stopPropagation();
+                               setSelectedAccount(goal);
+                               if (typeof setEditAccountBalance === "function") setEditAccountBalance(goal.balance.toString());
+                             }}
                              className={`p-2 shrink-0 rounded-full transition-all active:scale-95 ${isDarkMode ? "hover:bg-slate-700 text-slate-500 hover:text-slate-300" : "hover:bg-slate-100 text-slate-400 hover:text-slate-600"}`}
                            >
                               <Edit2 size={16} strokeWidth={2.5} />

@@ -225,6 +225,8 @@ export default function Accounts({
     }
   }
 
+  const isPaydayToday = hasValidPayday && daysUntilNextPayday === 0;
+
   let calculatedDailyRate = 0;
   if (hasValidPayday) {
     const divisor = Math.max(1, daysUntilNextPayday - 1);
@@ -366,11 +368,13 @@ export default function Accounts({
 
           {!isEntrepreneurMode && hasValidPayday && (
             <div className={`mt-3 px-4 py-2 rounded-xl border shadow-sm font-black text-[10px] uppercase tracking-widest transition-all ${
-              isNetWorthNegative 
+              isNetWorthNegative && !isPaydayToday
                 ? (isDarkMode ? 'bg-slate-800/80 text-slate-400 border-slate-700' : 'bg-slate-50 text-slate-500 border-slate-200')
                 : (isDarkMode ? 'bg-emerald-900/30 text-emerald-400 border-emerald-900/50 drop-shadow-[0_0_12px_rgba(16,185,129,0.7)]' : 'bg-emerald-50 text-emerald-600 border-emerald-200 drop-shadow-[0_0_12px_rgba(16,185,129,0.7)]')
             }`}>
-              That's {currencySymbol}{isNetWorthNegative ? "0.00" : Math.max(0, calculatedDailyRate).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} / Day Until PayDay
+              {isPaydayToday
+                ? "🎉 Congrats, today is Payday!"
+                : `That's ${currencySymbol}${isNetWorthNegative ? "0.00" : Math.max(0, calculatedDailyRate).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} / Day Until PayDay`}
             </div>
           )}
         </div>

@@ -24,6 +24,9 @@ export default function Dashboard({
   const [isPushEnabled, setIsPushEnabled] = useState(false);
   const [isMounted, setIsMounted] = useState(false);
   const [gaugePhase, setGaugePhase] = useState("start");
+
+  // Live Midnight Rollover State (Update #1)
+  const [nowTimestamp, setNowTimestamp] = useState(() => Date.now());
   
   // Strict Single-Open Accordion State
   const [activePayday, setActivePayday] = useState("init");
@@ -38,9 +41,15 @@ export default function Dashboard({
     const sweepTimer = setTimeout(() => setGaugePhase("sweep"), 100);
     const settleTimer = setTimeout(() => setGaugePhase("settle"), 1200);
 
+    // 60-second clock check for midnight & greeting rollover
+    const clockInterval = setInterval(() => {
+      setNowTimestamp(Date.now());
+    }, 60000);
+
     return () => {
       clearTimeout(sweepTimer);
       clearTimeout(settleTimer);
+      clearInterval(clockInterval);
     };
   }, []);
 
@@ -53,14 +62,14 @@ export default function Dashboard({
     return new Date(dateStr).getTime();
   };
 
-  const currentHour = new Date().getHours();
+  const todayForMath = new Date(nowTimestamp);
+  const currentHour = todayForMath.getHours();
   let greetingStr = `Evening, ${userName}`;
   if (currentHour >= 5 && currentHour < 12) { greetingStr = `Morning, ${userName}`; }
   if (currentHour >= 12 && currentHour < 17) { greetingStr = `Afternoon, ${userName}`; }
   if (currentHour >= 17 && currentHour < 22) { greetingStr = `Evening, ${userName}`; }
   if (currentHour >= 22 || currentHour < 5) { greetingStr = `Up late, ${userName}?`; }
 
-  const todayForMath = new Date();
   const currentMonthName = todayForMath.toLocaleString("en-US", { month: "long" });
   const currentMonthIdx = todayForMath.getMonth(); 
   const currentYearIdx = todayForMath.getFullYear(); 
@@ -100,11 +109,10 @@ export default function Dashboard({
     else if (freq === "Bi-Weekly") allowedPaydays = ["Payday 1", "Payday 2", "Payday 3"];
     else allowedPaydays = ["Payday 1", "Payday 2", "Payday 3", "Payday 4", "Payday 5"];
   }
-  
-  const hzPaydays = ["Due Now", ...allowedPaydays];
 
   let paydayWindows = {};
   let activePaydaysWithDates = [];
+  let projectedUnsetPaydayStr = "";
 
   if (!isEntrepreneurMode) {
     activePaydaysWithDates = allowedPaydays
@@ -124,10 +132,17 @@ export default function Dashboard({
         else if (freq === "Bi-Weekly") lastDateObj.setDate(lastDateObj.getDate() + 14);
         else if (freq === "Semi-Monthly") lastDateObj.setDate(lastDateObj.getDate() + 15);
         else lastDateObj.setMonth(lastDateObj.getMonth() + 1);
-        
-        const endOfMonthObj = new Date(currentYearIdx, currentMonthIdx + 1, 0);
-        if (lastDateObj.getTime() < endOfMonthObj.getTime()) {
-          lastDateObj = endOfMonthObj;
+
+        // Compute assumed next paydate for "PayDay Not Set" based on last configured payday + frequency
+        projectedUnsetPaydayStr = lastDateObj.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+
+        // Only extend to end of month when all pay slots for the frequency are filled;
+        // otherwise keep the exact frequency window so remaining current-month bills fall into "PayDay Not Set"
+        if (activePaydaysWithDates.length >= allowedPaydays.length) {
+          const endOfMonthObj = new Date(currentYearIdx, currentMonthIdx + 1, 0);
+          if (lastDateObj.getTime() < endOfMonthObj.getTime()) {
+            lastDateObj = endOfMonthObj;
+          }
         }
 
         lastDateObj.setHours(23, 59, 59, 999);
@@ -137,6 +152,18 @@ export default function Dashboard({
       paydayWindows[pd.key] = { start: startMillis, end: endMillis };
     });
   }
+
+  const isCurrentMonthBill = (bill) => {
+    if (bill.isOverdue || bill.payday === "Due Now") return true;
+    if (!bill.rawDate) return false;
+    const parts = bill.rawDate.split("-");
+    if (parts.length === 3) {
+      const bMonth = parseInt(parts[1], 10) - 1;
+      const bYear = parseInt(parts[0], 10);
+      return bMonth === currentMonthIdx && bYear === currentYearIdx;
+    }
+    return false;
+  };
 
   const getBillRunwayGroup = (bill) => {
     if (bill.isOverdue || bill.payday === "Due Now") return "Due Now";
@@ -160,23 +187,20 @@ export default function Dashboard({
       }
     }
 
+    // Catch remaining current-month bills that fall outside set paydays
+    if (isCurrentMonthBill(bill)) {
+      return "PayDay Not Set";
+    }
+
     return null;
   };
 
-  const isCurrentMonthBill = (bill) => {
-    if (bill.isOverdue || bill.payday === "Due Now") return true;
-    if (!bill.rawDate) return false;
-    const parts = bill.rawDate.split("-");
-    if (parts.length === 3) {
-      const bMonth = parseInt(parts[1], 10) - 1;
-      const bYear = parseInt(parts[0], 10);
-      return bMonth === currentMonthIdx && bYear === currentYearIdx;
-    }
-    return false;
-  };
+  const allScheduleGroups = isEntrepreneurMode
+    ? ["Due Now", ...allowedPaydays]
+    : ["Due Now", ...allowedPaydays, "PayDay Not Set"];
 
   const billsByRunwayGroup = { "Due Now": [] };
-  hzPaydays.forEach(pd => { billsByRunwayGroup[pd] = []; });
+  allScheduleGroups.forEach(pd => { billsByRunwayGroup[pd] = []; });
   
   bills.forEach(bill => {
     let includeInGroup = true;
@@ -203,6 +227,9 @@ export default function Dashboard({
       }
     }
   });
+
+  const hasUnpaidUnsetBills = !isEntrepreneurMode && (billsByRunwayGroup["PayDay Not Set"] || []).some(b => !b.isPaid);
+  const hzPaydays = allScheduleGroups.filter(pd => pd !== "PayDay Not Set" || hasUnpaidUnsetBills);
 
   const sortBillsSurgically = (billList) => {
     return [...billList].sort((a, b) => {
@@ -254,6 +281,9 @@ export default function Dashboard({
     if (isEntrepreneurMode) {
       runningBalance = runningBalance - unpaidTotal;
       hzBalances[pd] = runningBalance;
+    } else if (pd === "PayDay Not Set") {
+      runningBalance = runningBalance - unpaidTotal;
+      hzBalances[pd] = runningBalance;
     } else {
       const pdSettings = paydayConfig?.[pd] || {};
       if (pd !== "Due Now" && !pdSettings?.date) {
@@ -285,14 +315,18 @@ export default function Dashboard({
     }
   }
 
+  // Update #3: Auto-open first actionable accordion when Due Now has zero unpaid bills
   let displayActiveAccordion = activePayday;
   if (activePayday === "init") {
-    const groupUnpaid = (billsByRunwayGroup["Due Now"] || []).filter(b => !b.isPaid);
-    if (groupUnpaid.length > 0) {
-      displayActiveAccordion = "Due Now";
-    } else {
-      displayActiveAccordion = null;
-    }
+    const firstActionableGroup = hzPaydays.find(pd => {
+      const groupUnpaid = (billsByRunwayGroup[pd] || []).filter(b => !b.isPaid);
+      if (groupUnpaid.length === 0) return false;
+      if (!isEntrepreneurMode && pd !== "Due Now" && pd !== "PayDay Not Set" && !paydayConfig?.[pd]?.date) {
+        return false;
+      }
+      return true;
+    });
+    displayActiveAccordion = firstActionableGroup || null;
   }
 
   const getPillStyle = (amt) => {
@@ -471,15 +505,16 @@ export default function Dashboard({
           {hzPaydays.map((pd) => {
             const pdSettings = paydayConfig?.[pd] || {};
             const groupBills = billsByRunwayGroup[pd] || [];
+            const isUnsetPaydayGroup = pd === "PayDay Not Set";
             
-            if (!isEntrepreneurMode && pd !== "Due Now" && !pdSettings?.date) return null;
+            if (!isEntrepreneurMode && pd !== "Due Now" && !isUnsetPaydayGroup && !pdSettings?.date) return null;
 
             const unpaidBills = groupBills.filter(b => !b.isPaid);
             const currentMonthUnpaidBills = unpaidBills.filter(b => isCurrentMonthBill(b));
             const unpaidCount = unpaidBills.length;
             const currentMonthUnpaidTotal = currentMonthUnpaidBills.reduce((sum, b) => sum + (Number(b.amount) || 0), 0);
 
-            if (pd === "Due Now" && unpaidCount === 0) return null;
+            if ((pd === "Due Now" || isUnsetPaydayGroup) && unpaidCount === 0) return null;
 
             let totalExpectedIncome = 0;
             let expectedDateStr = "";
@@ -490,6 +525,9 @@ export default function Dashboard({
               else if (pd === "Week 2") expectedDateStr = "DAYS 8-14";
               else if (pd === "Week 3") expectedDateStr = "DAYS 15-21";
               else if (pd === "Week 4") expectedDateStr = `Days 22-${lastDayOfMonth}`;
+            } else if (isUnsetPaydayGroup) {
+              totalExpectedIncome = 0;
+              expectedDateStr = projectedUnsetPaydayStr ? projectedUnsetPaydayStr.toUpperCase() : "UNSCHEDULED";
             } else {
               const pdMillis = parseLocalDate(pdSettings.date);
               const hasPaydayArrived = pdMillis > 0 && pdMillis <= todayMidnightMillis;
@@ -512,9 +550,9 @@ export default function Dashboard({
                 className={`shrink-0 w-52 p-5 rounded-[1.75rem] border cursor-pointer active:scale-95 transition-all flex flex-col justify-between h-44 ${pd === "Due Now" ? (isDarkMode ? "bg-red-900/10 border-red-900/40 shadow-md" : "bg-red-50 border-red-100 shadow-[0_4px_20px_rgba(239,68,68,0.1)]") : (isDarkMode ? "bg-[#1E293B] border-slate-700 shadow-md" : "bg-white/90 backdrop-blur-sm border-white/60 shadow-[0_8px_30px_rgba(0,0,0,0.04)]")}`}
               >
                 
-                <div className="flex justify-between items-center w-full">
-                  <h4 className={`text-[10px] font-black uppercase tracking-widest ${pd === "Due Now" ? "text-red-500" : "text-slate-400"}`}>{pd}</h4>
-                  <span className={`text-[9px] font-black uppercase tracking-widest ${isDarkMode ? "text-slate-500" : "text-slate-400"}`}>{expectedDateStr}</span>
+                <div className="flex justify-between items-center w-full gap-1">
+                  <h4 className={`text-[10px] font-black uppercase tracking-widest whitespace-nowrap ${pd === "Due Now" ? "text-red-500" : "text-slate-400"}`}>{pd}</h4>
+                  <span className={`text-[9px] font-black uppercase tracking-widest shrink-0 ${isDarkMode ? "text-slate-500" : "text-slate-400"}`}>{expectedDateStr}</span>
                 </div>
 
                 <div className="text-center pt-1.5 pb-1">
@@ -571,15 +609,16 @@ export default function Dashboard({
         </h3>
 
         <div className="space-y-4">
-          {["Due Now", ...allowedPaydays].map((payday) => {
+          {hzPaydays.map((payday) => {
             const groupBills = billsByRunwayGroup[payday] || [];
             const activeGroupBills = groupBills.filter(b => !b.isPaid); 
             const isDueNow = payday === "Due Now";
+            const isUnsetPaydayGroup = payday === "PayDay Not Set";
             
             if (!isEntrepreneurMode) {
               const pdSettings = paydayConfig?.[payday] || {};
-              if (isDueNow && activeGroupBills.length === 0) return null;
-              if (!isDueNow && !pdSettings?.date) return null;
+              if ((isDueNow || isUnsetPaydayGroup) && activeGroupBills.length === 0) return null;
+              if (!isDueNow && !isUnsetPaydayGroup && !pdSettings?.date) return null;
             } else {
               if (activeGroupBills.length === 0) return null;
             }
@@ -600,6 +639,8 @@ export default function Dashboard({
               else if (payday === "Week 2") expectedDateStr = "Days 8-14";
               else if (payday === "Week 3") expectedDateStr = "Days 15-21";
               else if (payday === "Week 4") expectedDateStr = `Days 22-${lastDayOfMonth}`;
+            } else if (isUnsetPaydayGroup) {
+              expectedDateStr = projectedUnsetPaydayStr || "Unscheduled";
             } else {
               const pdSettings = paydayConfig?.[payday] || {};
               expectedDateStr = isDueNow ? "Currently Due" : formatPaydayDateStr(pdSettings.date);

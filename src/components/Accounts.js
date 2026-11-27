@@ -234,15 +234,26 @@ export default function Accounts({
   const createTaperedSpline = (data, maxVal) => {
     if (data.length < 2) return "";
 
-    const n = data.length;
-    const basePoints = data.map((d, i) => {
-      const x = (i / (n - 1)) * 100;
+    const count = data.length;
+    const baselineY = 74;
+    const peakRangeY = 60;
+
+    // Align every data node dead-center over its respective flex column
+    const columnNodes = data.map((d, i) => {
+      const x = ((i + 0.5) / count) * 100;
       const normalizedVal = Math.abs(d.val) / (maxVal || 1);
-      const y = 90 - (normalizedVal * 80);
+      const y = baselineY - (normalizedVal * peakRangeY);
       return { x, y };
     });
 
-    // Calculate smooth natural slopes across all data points
+    // Include smooth outer lead-in and lead-out anchor points so the tapered ends feather to the edges
+    const basePoints = [
+      { x: 0, y: columnNodes[0].y },
+      ...columnNodes,
+      { x: 100, y: columnNodes[columnNodes.length - 1].y }
+    ];
+
+    const n = basePoints.length;
     const dx = [];
     const dy = [];
     const slopes = [];
@@ -280,15 +291,19 @@ export default function Accounts({
       }
     }
 
-    const totalSamples = Math.max(160, (n - 1) * 28);
+    const totalSamples = Math.max(180, (n - 1) * 28);
     const interpolated = [];
 
     for (let i = 0; i <= totalSamples; i++) {
-      const tGlobal = i / totalSamples;
-      const globalX = tGlobal * 100;
+      const globalX = (i / totalSamples) * 100;
 
-      let idx = Math.floor(tGlobal * (n - 1));
-      if (idx >= n - 1) idx = n - 2;
+      let idx = 0;
+      for (let j = 0; j < n - 1; j++) {
+        if (globalX >= basePoints[j].x && globalX <= basePoints[j + 1].x) {
+          idx = j;
+          break;
+        }
+      }
 
       const p0 = basePoints[idx];
       const p1 = basePoints[idx + 1];
@@ -303,7 +318,7 @@ export default function Accounts({
       const h11 = t3 - t2;
 
       const y = h00 * p0.y + h10 * h * tangents[idx] + h01 * p1.y + h11 * h * tangents[idx + 1];
-      interpolated.push({ x: globalX, y: Math.max(4, Math.min(96, y)) });
+      interpolated.push({ x: globalX, y: Math.max(6, Math.min(76, y)) });
     }
 
     const topPoints = [];

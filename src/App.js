@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from "react";
+import React, { useState, useEffect, useRef, useMemo } from "react";
 import {
   Home, Wallet, Calendar as CalendarIcon, CreditCard, CheckSquare,
   Bell, Moon, Sun, Plus, Settings as SettingsIcon, LogOut, AlertCircle
@@ -124,7 +124,6 @@ function LedgerApp() {
   const [paymentModalConfig, setPaymentModalConfig] = useState({ isOpen: false, billId: null, accountId: "", isPayInFull: false });
   const [installmentPromptConfig, setInstallmentPromptConfig] = useState({ isOpen: false, billId: null, nextDate: "", amountToPay: 0, nextAmountDue: "", accountId: "" });
   const [editPaydayConfig, setEditPaydayConfig] = useState(paydayConfig);
-  const [currentCurrency, setCurrentCurrency] = useState("USD ($)");
   const [resetConfirm, setResetConfirm] = useState("");
   const [isResetting, setIsResetting] = useState(false);
   const [resetProgress, setResetProgress] = useState(0);
@@ -137,6 +136,7 @@ function LedgerApp() {
   });
 
   const [showConfetti, setShowConfetti] = useState(false);
+  const [confettiSeed, setConfettiSeed] = useState(0);
   const [needsRefresh, setNeedsRefresh] = useState(false);
   const sessionMonth = useRef(new Date().getMonth());
 
@@ -147,9 +147,40 @@ function LedgerApp() {
   
   const triggerVictory = () => { 
     triggerHaptic([30, 50, 30]); 
+    setConfettiSeed(prev => prev + 1);
     setShowConfetti(true); 
     setTimeout(() => setShowConfetti(false), 5200);
   };
+
+  // Pre-calculate confetti paths once per celebration so background ticks never cause mid-air jumps
+  const confettiPieces = useMemo(() => {
+    const colors = [signatureColor, "#10B981", "#F97316"];
+    return [...Array(132)].map((_, i) => {
+      const isStrip = Math.random() > 0.6;
+      const peakX = (Math.random() - 0.5) * 1000;
+      const peakY = -(Math.random() * 400 + 200);
+      const endX = peakX + (Math.random() - 0.5) * 500;
+      const endY = 800 + Math.random() * 300;
+      return {
+        id: i,
+        backgroundColor: colors[Math.floor(Math.random() * colors.length)],
+        width: isStrip ? "8px" : "12px",
+        height: isStrip ? "24px" : "12px",
+        borderRadius: Math.random() > 0.5 && !isStrip ? "50%" : "2px",
+        animationDuration: `${Math.random() * 1.5 + 3.7}s`,
+        animationDelay: `${Math.random() * 0.3}s`,
+        peakX: `${peakX}px`,
+        peakY: `${peakY}px`,
+        endX: `${endX}px`,
+        endY: `${endY}px`,
+        tz: `${(Math.random() - 0.5) * 600}px`,
+        rx: `${(Math.random() > 0.5 ? 1 : -1) * (Math.random() * 1440 + 720)}deg`,
+        ry: `${(Math.random() > 0.5 ? 1 : -1) * (Math.random() * 1440 + 720)}deg`,
+        rz: `${(Math.random() > 0.5 ? 1 : -1) * (Math.random() * 720 + 360)}deg`,
+        scale: `${Math.random() * 0.6 + 0.6}`
+      };
+    });
+  }, [confettiSeed, signatureColor]);
 
   const closeGlobalAction = () => setGlobalActionConfig(prev => ({ ...prev, isOpen: false }));
 
@@ -200,7 +231,11 @@ function LedgerApp() {
   const handleOpenTransfer = () => { if (!isOnline && !isDemoMode) { triggerOfflineLock(); return; } setIsTransferOpen(true); };
   const handleOpenAddAccount = () => { if (!isOnline && !isDemoMode) { triggerOfflineLock(); return; } setIsAddAccountOpen(true); };
   const handleOpenAddGoal = () => { if (!isOnline && !isDemoMode) { triggerOfflineLock(); return; } setIsAddGoalOpen(true); };
-  const handleOpenPaydaySetup = () => { if (!isOnline && !isDemoMode) { triggerOfflineLock(); return; } setIsPaydaySetupOpen(true); };
+  const handleOpenPaydaySetup = () => {
+    if (!isOnline && !isDemoMode) { triggerOfflineLock(); return; }
+    setEditPaydayConfig(paydayConfig);
+    setIsPaydaySetupOpen(true);
+  };
 
   const enablePushNotifications = async () => {
     if (!isOnline && !isDemoMode) { triggerOfflineLock(); return; }
@@ -349,29 +384,41 @@ function LedgerApp() {
     setInstallmentPromptConfig({ isOpen: false, billId: null, nextDate: "", amountToPay: 0, nextAmountDue: "", accountId: "" });
   };
 
+  const executeUndoBillPayment = async (bill) => {
+    const refundAccountId = bill.paidFromAccountId;
+    const targetAcc = accounts.find(a => a.id === refundAccountId);
+    const linkedTx = transactions.find(t => t.id === bill.linkedTxId);
+    const exactRefundAmount = linkedTx ? (linkedTx.amount || 0) : (bill.amount || 0);
+
+    let newPaidAmount = bill.paidAmount || 0;
+    if (bill.isInstallment) newPaidAmount = Math.max(0, (bill.paidAmount || 0) - exactRefundAmount);
+
+    if (isDemoMode) {
+      setBills(bills.map(b => b.id === bill.id ? { ...b, isPaid: false, paidAmount: newPaidAmount, paidFromAccountId: null, linkedTxId: null, settledDate: null } : b));
+      if (targetAcc) setAccounts(accounts.map(a => a.id === targetAcc.id ? { ...a, balance: a.balance + exactRefundAmount } : a));
+      if (bill.linkedTxId) setTransactions(transactions.filter(t => t.id !== bill.linkedTxId));
+    } else {
+      await updateDoc(doc(db, "users", user.uid, "bills", bill.id), { isPaid: false, paidAmount: newPaidAmount, paidFromAccountId: null, linkedTxId: null, settledDate: null });
+      if (targetAcc) await updateDoc(doc(db, "users", user.uid, "accounts", targetAcc.id), { balance: targetAcc.balance + exactRefundAmount });
+      if (bill.linkedTxId) await deleteDoc(doc(db, "users", user.uid, "transactions", bill.linkedTxId));
+    }
+    triggerHaptic(50);
+  };
+
   const handleBillClick = async (id) => {
     if (!isOnline && !isDemoMode) { triggerOfflineLock(); return; }
     const bill = bills.find(b => b.id === id);
     if (!bill) return;
     if (bill.isPaid) {
-      const refundAccountId = bill.paidFromAccountId;
-      const targetAcc = accounts.find(a => a.id === refundAccountId);
       const linkedTx = transactions.find(t => t.id === bill.linkedTxId);
-      const exactRefundAmount = linkedTx ? (linkedTx.amount || 0) : (bill.amount || 0);
-
-      let newPaidAmount = bill.paidAmount || 0;
-      if (bill.isInstallment) newPaidAmount = Math.max(0, (bill.paidAmount || 0) - exactRefundAmount);
-
-      if (isDemoMode) {
-        setBills(bills.map(b => b.id === id ? { ...b, isPaid: false, paidAmount: newPaidAmount, paidFromAccountId: null, linkedTxId: null, settledDate: null } : b));
-        if (targetAcc) setAccounts(accounts.map(a => a.id === targetAcc.id ? { ...a, balance: a.balance + exactRefundAmount } : a));
-        if (bill.linkedTxId) setTransactions(transactions.filter(t => t.id !== bill.linkedTxId));
-      } else {
-        await updateDoc(doc(db, "users", user.uid, "bills", id), { isPaid: false, paidAmount: newPaidAmount, paidFromAccountId: null, linkedTxId: null, settledDate: null });
-        if (targetAcc) await updateDoc(doc(db, "users", user.uid, "accounts", targetAcc.id), { balance: targetAcc.balance + exactRefundAmount });
-        if (bill.linkedTxId) await deleteDoc(doc(db, "users", user.uid, "transactions", bill.linkedTxId));
-      }
-      triggerHaptic(50);
+      const refundDisplay = (linkedTx ? (linkedTx.amount || 0) : (bill.amount || 0)).toFixed(2);
+      openGlobalAction(
+        "Undo Bill Payment",
+        `Mark "${bill.name || "this bill"}" as unpaid? ${currencySymbol}${refundDisplay} will be refunded to your account and the payment record will be removed.`,
+        "Undo Payment",
+        true,
+        () => executeUndoBillPayment(bill)
+      );
       return;
     }
     setPaymentModalConfig({ isOpen: true, billId: id, accountId: accounts.find(a => !a.isGoal && (a.type === "Checking" || a.type === "Cash"))?.id || (accounts[0]?.id || ""), isPayInFull: false });
@@ -971,7 +1018,6 @@ function LedgerApp() {
                 setIsAddAccountOpen={handleOpenAddAccount}
                 setIsAddGoalOpen={handleOpenAddGoal}
                 setSelectedAccount={setSelectedAccount} 
-                setEditAccountBalance={() => {}} 
                 renderHeroShell={renderHeroShell} 
                 isDemoMode={isDemoMode} 
                 triggerCelebration={triggerVictory} 
@@ -1162,8 +1208,6 @@ function LedgerApp() {
             openGlobalAction={openGlobalAction} 
             signatureColor={signatureColor} 
             setSignatureColor={setSignatureColor} 
-            currentCurrency={currentCurrency} 
-            setCurrentCurrency={setCurrentCurrency} 
             handleUpdateDisplayName={handleUpdateDisplayName} 
             isEntrepreneurMode={isEntrepreneurMode} 
             setIsEntrepreneurMode={setIsEntrepreneurMode} 
@@ -1195,40 +1239,31 @@ function LedgerApp() {
 
         {showConfetti && (
           <div className="fixed inset-0 z-[200] pointer-events-none flex items-center justify-center overflow-hidden" style={{ perspective: "1000px" }}>
-            {[...Array(132)].map((_, i) => {
-              const colors = [signatureColor, "#10B981", "#F97316"];
-              const isStrip = Math.random() > 0.6;
-              const peakX = (Math.random() - 0.5) * 1000;
-              const peakY = -(Math.random() * 400 + 200);
-              const endX = peakX + (Math.random() - 0.5) * 500;
-              const endY = 800 + Math.random() * 300;
-
-              return (
-                <div 
-                  key={i} 
-                  className="absolute animate-[confettiFall_ease-out_forwards]" 
-                  style={{ 
-                    backgroundColor: colors[Math.floor(Math.random() * colors.length)], 
-                    left: "50%", top: "60%",
-                    width: isStrip ? "8px" : "12px", height: isStrip ? "24px" : "12px",
-                    borderRadius: Math.random() > 0.5 && !isStrip ? "50%" : "2px",
-                    transformStyle: "preserve-3d",
-                    animationDuration: `${Math.random() * 1.5 + 3.7}s`,
-                    animationDelay: `${Math.random() * 0.3}s`,
-                    animationTimingFunction: "cubic-bezier(0.25, 0.46, 0.45, 0.94)", 
-                    "--peak-x": `${peakX}px`, 
-                    "--peak-y": `${peakY}px`, 
-                    "--end-x": `${endX}px`, 
-                    "--end-y": `${endY}px`, 
-                    "--tz": `${(Math.random() - 0.5) * 600}px`, 
-                    "--rx": `${(Math.random() > 0.5 ? 1 : -1) * (Math.random() * 1440 + 720)}deg`, 
-                    "--ry": `${(Math.random() > 0.5 ? 1 : -1) * (Math.random() * 1440 + 720)}deg`, 
-                    "--rz": `${(Math.random() > 0.5 ? 1 : -1) * (Math.random() * 720 + 360)}deg`, 
-                    "--scale": `${Math.random() * 0.6 + 0.6}`
-                  }} 
-                />
-              );
-            })}
+            {confettiPieces.map((piece) => (
+              <div 
+                key={piece.id} 
+                className="absolute animate-[confettiFall_ease-out_forwards]" 
+                style={{ 
+                  backgroundColor: piece.backgroundColor, 
+                  left: "50%", top: "60%",
+                  width: piece.width, height: piece.height,
+                  borderRadius: piece.borderRadius,
+                  transformStyle: "preserve-3d",
+                  animationDuration: piece.animationDuration,
+                  animationDelay: piece.animationDelay,
+                  animationTimingFunction: "cubic-bezier(0.25, 0.46, 0.45, 0.94)", 
+                  "--peak-x": piece.peakX, 
+                  "--peak-y": piece.peakY, 
+                  "--end-x": piece.endX, 
+                  "--end-y": piece.endY, 
+                  "--tz": piece.tz, 
+                  "--rx": piece.rx, 
+                  "--ry": piece.ry, 
+                  "--rz": piece.rz, 
+                  "--scale": piece.scale
+                }} 
+              />
+            ))}
             <style>{"@keyframes confettiFall { 0% { transform: translate3d(-50%, -50%, 0) rotateX(0deg) rotateY(0deg) rotateZ(0deg) scale(0); opacity: 1; } 15% { transform: translate3d(calc(-50% + var(--peak-x)), calc(-50% + var(--peak-y)), var(--tz)) rotateX(calc(var(--rx) * 0.15)) rotateY(calc(var(--ry) * 0.15)) rotateZ(calc(var(--rz) * 0.15)) scale(var(--scale)); opacity: 1; } 80% { opacity: 1; } 100% { transform: translate3d(calc(-50% + var(--end-x)), calc(-50% + var(--end-y)), var(--tz)) rotateX(var(--rx)) rotateY(var(--ry)) rotateZ(var(--rz)) scale(var(--scale)); opacity: 0; } }"}</style>
           </div>
         )}

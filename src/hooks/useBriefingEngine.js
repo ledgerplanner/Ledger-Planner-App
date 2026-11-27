@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { RefreshCw, AlertCircle, Calendar as CalendarIcon, ArrowDown, CheckCircle2 } from "lucide-react";
 import { useLedger } from '../context/LedgerContext';
 
@@ -159,10 +159,15 @@ export const useBriefingEngine = ({
   }, [needsRefresh, dynamicBills, bills, accounts, transactions, paydayConfig, setIsNotificationsOpen, changeTab, handleOpenPaydaySetup]);
 
   // === DYNAMIC AI BRIEFING ENGINE ===
-  const hours = new Date().getHours();
+  const now = new Date();
+  const hours = now.getHours();
   const isAM = hours >= 5 && hours < 17;
   const currentPeriod = isAM ? 'AM' : 'PM';
   const isUnconsumedBriefing = isAM ? !hasConsumedAMBriefing : !hasConsumedPMBriefing;
+
+  const localDateStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  const localDayName = now.toLocaleDateString('en-US', { weekday: 'long' });
+  const cacheKey = `lp_ai_briefing_${user?.uid || 'guest'}_${localDateStr}_${currentPeriod}_${isEntrepreneurMode ? 'ent' : 'std'}`;
 
   // Birthday & Birthday Eve verification
   const { isBirthdayToday, isBirthdayEve } = useMemo(() => {
@@ -182,46 +187,90 @@ export const useBriefingEngine = ({
     };
   }, [user?.birthday]);
 
-  useEffect(() => {
-    const fetchAIBriefing = async () => {
-      setIsFetchingBriefing(true);
+  const fetchAIBriefing = useCallback(async (forceRefresh = false) => {
+    if (!forceRefresh && typeof window !== 'undefined') {
       try {
-        const response = await fetch('/api/briefing', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            userName: userName || user?.displayName || 'Founder',
-            accounts,
-            bills,
-            transactions,
-            paydayConfig,
-            currentPeriod,
-            isBirthdayToday,
-            isBirthdayEve,
-            isEntrepreneurMode
-          })
-        });
-        
-        if (!response.ok) throw new Error('API Fault');
-        
-        const data = await response.json();
-        if (data?.briefing) {
-          setAiBriefing(data.briefing);
+        const cachedRaw = sessionStorage.getItem(cacheKey);
+        if (cachedRaw) {
+          const parsedCache = JSON.parse(cachedRaw);
+          if (parsedCache && parsedCache.title) {
+            setAiBriefing(parsedCache);
+            return;
+          }
         }
-      } catch (error) {
-        console.error("AI Briefing Fetch Error:", error);
-        setAiBriefing({
-          insightType: "BUDGET INSIGHT",
-          title: "📋 Stay on Track",
-          body: "Review your upcoming bills for the week to ensure your ledger remains perfectly balanced."
-        });
-      } finally {
-        setIsFetchingBriefing(false);
+      } catch (e) {
+        // Ignore storage read errors and proceed to live fetch
       }
-    };
+    }
 
-    fetchAIBriefing();
-  }, [currentPeriod, accounts, bills, transactions, paydayConfig, userName, user?.displayName, isBirthdayToday, isBirthdayEve, isEntrepreneurMode]);
+    setIsFetchingBriefing(true);
+    try {
+      const response = await fetch('/api/briefing', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          userName: userName || user?.displayName || 'Founder',
+          accounts,
+          bills,
+          transactions,
+          paydayConfig,
+          currentPeriod,
+          localDateStr,
+          localDayName,
+          isBirthdayToday,
+          isBirthdayEve,
+          isEntrepreneurMode
+        })
+      });
+      
+      if (!response.ok) throw new Error('API Fault');
+      
+      const data = await response.json();
+      if (data?.briefing) {
+        setAiBriefing(data.briefing);
+        if (typeof window !== 'undefined') {
+          try {
+            sessionStorage.setItem(cacheKey, JSON.stringify(data.briefing));
+          } catch (e) {
+            // Ignore storage write errors
+          }
+        }
+      }
+    } catch (error) {
+      console.error("AI Briefing Fetch Error:", error);
+      setAiBriefing({
+        insightType: "BUDGET INSIGHT",
+        urgency: "normal",
+        title: "Ledger On Track",
+        summary: "Your active checking balance and upcoming bill schedule are synced. Review your bills tab to confirm your upcoming due dates.",
+        nextMove: "Check your Safe to Spend cushion before logging new discretionary purchases."
+      });
+    } finally {
+      setIsFetchingBriefing(false);
+    }
+  }, [
+    cacheKey,
+    userName,
+    user?.displayName,
+    accounts,
+    bills,
+    transactions,
+    paydayConfig,
+    currentPeriod,
+    localDateStr,
+    localDayName,
+    isBirthdayToday,
+    isBirthdayEve,
+    isEntrepreneurMode
+  ]);
+
+  useEffect(() => {
+    fetchAIBriefing(false);
+  }, [cacheKey, fetchAIBriefing]);
+
+  const refreshBriefing = useCallback(() => {
+    fetchAIBriefing(true);
+  }, [fetchAIBriefing]);
 
   return {
     activeAlerts,
@@ -231,6 +280,7 @@ export const useBriefingEngine = ({
       isUnconsumed: isUnconsumedBriefing,
       isLoading: isFetchingBriefing
     },
+    refreshBriefing,
     hasUnreadBriefing: isUnconsumedBriefing && !aiBriefing
   };
 };

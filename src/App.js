@@ -813,7 +813,7 @@ function LedgerApp() {
   });
 
   // === UNIFIED AI BRIEFING & ALERTS STRATEGIST ENGINE ===
-  const { briefingData, hasUnreadBriefing } = useBriefingEngine({
+  const { briefingData, hasUnreadBriefing, refreshBriefing } = useBriefingEngine({
     needsRefresh,
     dynamicBills,
     changeTab,
@@ -1065,7 +1065,11 @@ function LedgerApp() {
           isPushEnabled={isPushEnabled} 
           enablePushNotifications={enablePushNotifications}
           aiBriefingText={briefingData.data}
+          isLoadingBriefing={briefingData.isLoading}
+          refreshBriefing={refreshBriefing}
           handleDismissAIBriefing={handleDismissAIBriefing}
+          hasConsumedAMBriefing={hasConsumedAMBriefing}
+          hasConsumedPMBriefing={hasConsumedPMBriefing}
           isDemoMode={isDemoMode}
         />}
         

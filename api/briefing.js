@@ -5,6 +5,17 @@ export const config = {
   runtime: 'edge',
 };
 
+const parseLocalDateMillis = (dateStr) => {
+  if (!dateStr || typeof dateStr !== 'string') return null;
+  const parts = dateStr.split('-');
+  if (parts.length !== 3) return null;
+  const year = parseInt(parts[0], 10);
+  const month = parseInt(parts[1], 10) - 1;
+  const day = parseInt(parts[2], 10);
+  if (isNaN(year) || isNaN(month) || isNaN(day)) return null;
+  return Date.UTC(year, month, day);
+};
+
 export default async function handler(req) {
   if (req.method === 'OPTIONS') {
     return new Response('OK', {
@@ -31,51 +42,213 @@ export default async function handler(req) {
       throw new Error('System AI Key Configuration Missing');
     }
 
-    const { 
-      userName, 
-      accounts, 
-      bills, 
-      transactions, 
+    const {
+      userName,
+      accounts,
+      bills,
+      transactions,
       paydayConfig,
-      currentPeriod, 
-      isBirthdayToday, 
-      isBirthdayEve, 
-      isEntrepreneurMode 
+      currentPeriod,
+      localDateStr,
+      localDayName,
+      isBirthdayToday,
+      isBirthdayEve,
+      isEntrepreneurMode
     } = await req.json();
 
-    const safeTransactions = Array.isArray(transactions) ? transactions.slice(0, 15) : [];
-    const safeBills = Array.isArray(bills) ? bills.slice(0, 5) : [];
-    const safeAccounts = Array.isArray(accounts) ? accounts.map(a => ({
-      name: a.name,
-      type: a.type,
-      balance: a.balance,
-      isGoal: a.isGoal
-    })) : [];
+    const safeAccountsRaw = Array.isArray(accounts) ? accounts : [];
+    const safeBillsRaw = Array.isArray(bills) ? bills : [];
+    const safeTransactionsRaw = Array.isArray(transactions) ? transactions : [];
 
-    const systemInstruction = `You are the Lead Financial Architect and elite wealth strategist inside Ledger Planner 2.0.
-Your objective is to analyze real-time user financial ledger states and produce structured, premium financial metrics with sharp strategic reasoning.
-CRITICAL TITLE DIRECTIVE: You must NEVER use generic titles like "Bill Coverage Gap". You must always generate unique, hyper-specific, premium titles tailored to the active cash state.
-SUBSCRIPTION DIRECTIVE: If upcoming bills include recurring subscriptions (like streaming services, software, or items marked /mo), proactively flag them as a "SUBSCRIPTION ALERT" to prevent unwanted charges.
-BIRTHDAY DIRECTIVES:
-- If "Is Birthday Today" is YES: Open with an elite, celebratory birthday message addressing ${userName || 'Founder'} directly before reviewing runway.
-- If "Is Birthday Eve" is YES: Open with an exciting Birthday Eve acknowledgment addressing ${userName || 'Founder'} directly, ensuring peace of mind ahead of their celebration.
-ENTREPRENEUR DIRECTIVE: If "Is Entrepreneur Mode" is YES, pivot context completely. Do not advise that a standard payday or W-2 payroll deposit is upcoming. Focus entirely on variable client collections, business overhead tracking, and protecting cash runway consistency.
-EVALUATION WINDOW DIRECTIVE: If Evaluation Window is AM, focus on the Morning Outlook (upcoming bills, daily budget limit, paydays). If PM, focus on the Evening Recap (spending highlights, budget impact, staying on track).
-LENGTH & STRATEGY DIRECTIVE: The 'body' field MUST contain at least 3 distinct, high-value sentences:
-Sentence 1: Live cash status and liquidity assessment.
-Sentence 2: Immediate operational focus or upcoming bill priority.
-Sentence 3: A decisive, high-impact "Next Best Move" recommendation.
-CRITICAL DIRECTIVE: If the provided ledger arrays are completely empty, return insightType as "BUDGET INSIGHT", title as "Vault Initialized", and body as "Your financial ledger is secure and standing by for your first transaction. Connect your accounts to begin telemetry. We are ready when you are."`;
+    // 1. EXACT CALENDAR ANCHOR (USER LOCAL TIMEZONE)
+    const todayMillis = parseLocalDateMillis(localDateStr) ?? Date.UTC(
+      new Date().getUTCFullYear(),
+      new Date().getUTCMonth(),
+      new Date().getUTCDate()
+    );
+    const todayDateObj = new Date(todayMillis);
+    const currentMonthIdx = todayDateObj.getUTCMonth();
+    const currentYearIdx = todayDateObj.getUTCFullYear();
+    const msPerDay = 1000 * 60 * 60 * 24;
 
-    const promptText = `Analyze this live financial vault state data to populate your required structured schema keys:
-Accounts: ${JSON.stringify(safeAccounts)}
-Upcoming Bills: ${JSON.stringify(safeBills)}
-Recent Activity Ledger: ${JSON.stringify(safeTransactions)}
-Payday Calendar & Projections: ${JSON.stringify(paydayConfig || {})}
+    // 2. SEPARATE LIQUID CASH VS. GOALS VS. CREDIT/BORROW ACCOUNTS
+    const liquidCashAccounts = safeAccountsRaw.filter(
+      (a) =>
+        !a.isGoal &&
+        (a.type === 'Checking' || a.type === 'Cash') &&
+        !/borrow|credit|loan|debt/i.test(a.name || '')
+    );
+
+    const savingsGoalAccounts = safeAccountsRaw.filter((a) => Boolean(a.isGoal));
+
+    const otherOrCreditAccounts = safeAccountsRaw.filter(
+      (a) =>
+        !a.isGoal &&
+        !liquidCashAccounts.some((l) => l.id === a.id && l.name === a.name)
+    );
+
+    const totalLiquidCash = liquidCashAccounts.reduce(
+      (sum, a) => sum + (Number(a.balance) || 0),
+      0
+    );
+
+    // 3. CHRONOLOGICAL UNPAID BILLS & 48-HOUR SUBSCRIPTION RADAR
+    const unpaidBillsSorted = safeBillsRaw
+      .filter((b) => !b.isPaid)
+      .map((b) => {
+        const bMillis = parseLocalDateMillis(b.rawDate);
+        const daysUntilDue =
+          bMillis !== null ? Math.round((bMillis - todayMillis) / msPerDay) : null;
+        return {
+          name: b.name || 'Unnamed Bill',
+          amount: Number(b.amount) || 0,
+          category: b.category || 'General',
+          dueDate: b.fullDate || b.rawDate || 'TBD',
+          rawDate: b.rawDate || '',
+          daysUntilDue,
+          isOverdue: Boolean(b.isOverdue || (daysUntilDue !== null && daysUntilDue < 0)),
+          isRecurring: Boolean(b.isRecurring),
+          isInstallment: Boolean(b.isInstallment)
+        };
+      })
+      .sort((a, b) => {
+        if (a.daysUntilDue === null) return 1;
+        if (b.daysUntilDue === null) return -1;
+        return a.daysUntilDue - b.daysUntilDue;
+      });
+
+    const currentMonthUnpaidTotal = unpaidBillsSorted
+      .filter((b) => {
+        if (b.isOverdue) return true;
+        if (!b.rawDate) return false;
+        const parts = b.rawDate.split('-');
+        if (parts.length !== 3) return false;
+        return (
+          parseInt(parts[1], 10) - 1 === currentMonthIdx &&
+          parseInt(parts[0], 10) === currentYearIdx
+        );
+      })
+      .reduce((sum, b) => sum + b.amount, 0);
+
+    const trueSafeToSpend = totalLiquidCash - currentMonthUnpaidTotal;
+
+    const urgentSubscriptions = unpaidBillsSorted.filter(
+      (b) => b.isRecurring && b.daysUntilDue !== null && b.daysUntilDue >= 0 && b.daysUntilDue <= 2
+    );
+
+    const overdueOrDueTodayBills = unpaidBillsSorted.filter(
+      (b) => b.isOverdue || (b.daysUntilDue !== null && b.daysUntilDue <= 0)
+    );
+
+    // 4. NEXT PAYDAY COUNTDOWN & RUNWAY
+    let nextPaydayInfo = null;
+    if (!isEntrepreneurMode && paydayConfig && typeof paydayConfig === 'object') {
+      const upcomingPaydays = ['Payday 1', 'Payday 2', 'Payday 3', 'Payday 4', 'Payday 5']
+        .map((key) => {
+          const entry = paydayConfig[key];
+          if (!entry?.date) return null;
+          const pMillis = parseLocalDateMillis(entry.date);
+          if (pMillis === null) return null;
+          const daysAway = Math.round((pMillis - todayMillis) / msPerDay);
+          if (daysAway <= 0) return null;
+          return {
+            label: key,
+            date: entry.date,
+            daysAway,
+            expectedIncome: Number(entry.income) || 0
+          };
+        })
+        .filter(Boolean)
+        .sort((a, b) => a.daysAway - b.daysAway);
+
+      if (upcomingPaydays.length > 0) {
+        nextPaydayInfo = upcomingPaydays[0];
+      }
+    }
+
+    const dailySpendingAllowance =
+      nextPaydayInfo && nextPaydayInfo.daysAway > 0
+        ? Math.max(0, trueSafeToSpend) / nextPaydayInfo.daysAway
+        : null;
+
+    // 5. RECENT TRANSACTIONS SUMMARY (FOR EVENING RECAP)
+    const recentTransactions = safeTransactionsRaw.slice(0, 8).map((tx) => ({
+      name: tx.name || 'Transaction',
+      amount: Number(tx.amount) || 0,
+      type: tx.type || 'Expense',
+      category: tx.category || 'General',
+      date: tx.date || ''
+    }));
+
+    const isVaultEmpty =
+      safeAccountsRaw.length === 0 &&
+      safeBillsRaw.length === 0 &&
+      safeTransactionsRaw.length === 0;
+
+    if (isVaultEmpty) {
+      return new Response(
+        JSON.stringify({
+          briefing: {
+            insightType: 'BUDGET INSIGHT',
+            urgency: 'normal',
+            title: 'Vault Ready',
+            summary:
+              'Your financial ledger is clean and standing by for your first account or bill entry.',
+            nextMove:
+              'Add your primary checking balance in Accounts to unlock live runway math.',
+            body:
+              'Your financial ledger is clean and standing by for your first account or bill entry. Add your primary checking balance in Accounts to unlock live runway math.'
+          }
+        }),
+        {
+          status: 200,
+          headers: {
+            'Content-Type': 'application/json',
+            'Access-Control-Allow-Origin': '*',
+          },
+        }
+      );
+    }
+
+    const systemInstruction = `You are the personal wealth strategist inside Ledger Planner 2.0, speaking directly to ${userName || 'Founder'}.
+Analyze the exact pre-computed financial snapshot below and generate a crisp, grounded, high-value briefing.
+
+STRICT ACCURACY RULES:
+1. NEVER recommend paying routine bills or subscriptions from Savings Goals or Credit/Borrow/Loan accounts. Only Checking/Cash accounts pay bills.
+2. NEVER invent categories or guess what a merchant is. Use the exact bill name, category, dollar amount, and daysUntilDue provided.
+3. ONLY set insightType to "SUBSCRIPTION ALERT" and urgency to "alert" if "Urgent Subscriptions Due Within 48 Hours" is non-empty OR "Overdue Or Due Today Bills" is non-empty OR "True Safe To Spend" is negative. Otherwise, set insightType to "BUDGET INSIGHT" and urgency to "normal".
+4. Do NOT treat a bill 4+ days away as an immediate emergency if True Safe To Spend is comfortably positive.
+
+STYLE & COPYWRITING RULES:
+- BANNED PHRASES: Never use corporate buzzwords like "operating capital", "functional operational baseline", "near-term obligations", "defensive posture", "liquidity assessment", or "telemetry". Write like a sharp, clear-headed human advisor.
+- TITLE: Must be 2 to 4 punchy words maximum so it fits on a single line (e.g. "Strong Runway Ahead", "Netflix Auto-Draft Tomorrow", "Tight Pre-Payday Cushion").
+- SUMMARY: Exactly 2 concise sentences citing exact dollar figures from the snapshot.
+  * If Window is AM: Focus on your liquid cash cushion, upcoming bill timing, and daily spending allowance until payday.
+  * If Window is PM: Focus on today's spending activity, remaining Safe to Spend balance, and readiness for the next few days.
+- NEXT MOVE: 1 concrete, practical sentence telling the user the single smartest action right now.
+- BODY: Combine the summary and nextMove cleanly into one smooth paragraph for fallback compatibility.
+
+SPECIAL MODES:
+- Birthday Today (${isBirthdayToday ? 'YES' : 'NO'}): Open the summary with a warm, brief birthday wish to ${userName || 'Founder'} before sharing their numbers.
+- Birthday Eve (${isBirthdayEve ? 'YES' : 'NO'}): Briefly acknowledge tomorrow is ${userName || 'Founder'}'s birthday while confirming their cash status.
+- Entrepreneur Mode (${isEntrepreneurMode ? 'YES' : 'NO'}): Never mention W-2 paydays. Focus on protecting cash runway, upcoming overhead bills, and keeping daily discretionary spending disciplined.`;
+
+    const promptText = `Today's Date: ${localDayName || ''} ${localDateStr || ''}
 Evaluation Window: ${currentPeriod || 'AM'}
-Is Birthday Today: ${isBirthdayToday ? 'YES' : 'NO'}
-Is Birthday Eve: ${isBirthdayEve ? 'YES' : 'NO'}
-Is Entrepreneur Mode: ${isEntrepreneurMode ? 'YES' : 'NO'}`;
+Mode: ${isEntrepreneurMode ? 'Entrepreneur / Creator Mode' : 'Standard Payday Mode'}
+
+EXACT VAULT SNAPSHOT:
+- Liquid Checking & Cash Balance: $${totalLiquidCash.toFixed(2)} (${JSON.stringify(liquidCashAccounts.map((a) => ({ name: a.name, balance: Number(a.balance) || 0 })))})
+- Remaining Unpaid Bills This Month: $${currentMonthUnpaidTotal.toFixed(2)}
+- True Safe To Spend: $${trueSafeToSpend.toFixed(2)}
+- Next Scheduled Payday: ${nextPaydayInfo ? `${nextPaydayInfo.label} on ${nextPaydayInfo.date} (in ${nextPaydayInfo.daysAway} days, expected +$${nextPaydayInfo.expectedIncome.toFixed(2)})` : 'None scheduled'}
+- Daily Spending Allowance Until Payday: ${dailySpendingAllowance !== null ? `$${dailySpendingAllowance.toFixed(2)}/day` : 'N/A'}
+- Savings Goals (DO NOT USE FOR BILLS): ${JSON.stringify(savingsGoalAccounts.map((g) => ({ name: g.name, balance: Number(g.balance) || 0 })))}
+- Credit / Borrow / Other Accounts (DO NOT USE FOR BILLS): ${JSON.stringify(otherOrCreditAccounts.map((c) => ({ name: c.name, type: c.type, balance: Number(c.balance) || 0 })))}
+- Urgent Subscriptions Due Within 48 Hours: ${JSON.stringify(urgentSubscriptions)}
+- Overdue Or Due Today Bills: ${JSON.stringify(overdueOrDueTodayBills)}
+- Next 5 Chronological Unpaid Bills: ${JSON.stringify(unpaidBillsSorted.slice(0, 5))}
+- Recent Activity Transactions: ${JSON.stringify(recentTransactions)}`;
 
     const geminiEndpoint = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${apiKey}`;
 
@@ -87,23 +260,33 @@ Is Entrepreneur Mode: ${isEntrepreneurMode ? 'YES' : 'NO'}`;
         parts: [{ text: systemInstruction }]
       },
       generationConfig: {
-        maxOutputTokens: 4096,
-        responseMimeType: "application/json",
+        maxOutputTokens: 2048,
+        responseMimeType: 'application/json',
         responseSchema: {
-          type: "OBJECT",
+          type: 'OBJECT',
           properties: {
-            insightType: { 
-              type: "STRING", 
-              enum: ["BUDGET INSIGHT", "SUBSCRIPTION ALERT"] 
+            insightType: {
+              type: 'STRING',
+              enum: ['BUDGET INSIGHT', 'SUBSCRIPTION ALERT']
             },
-            title: { 
-              type: "STRING" 
+            urgency: {
+              type: 'STRING',
+              enum: ['normal', 'alert']
             },
-            body: { 
-              type: "STRING" 
+            title: {
+              type: 'STRING'
+            },
+            summary: {
+              type: 'STRING'
+            },
+            nextMove: {
+              type: 'STRING'
+            },
+            body: {
+              type: 'STRING'
             }
           },
-          required: ["insightType", "title", "body"]
+          required: ['insightType', 'urgency', 'title', 'summary', 'nextMove', 'body']
         }
       }
     };
@@ -122,10 +305,8 @@ Is Entrepreneur Mode: ${isEntrepreneurMode ? 'YES' : 'NO'}`;
 
     const data = await response.json();
     const parts = data?.candidates?.[0]?.content?.parts || [];
-    
-    // Locate the text part containing our JSON object
-    const textPart = parts.find(p => p.text && p.text.trim().startsWith('{')) || parts[parts.length - 1];
-    const rawContent = textPart?.text?.trim() || "";
+    const textPart = parts.find((p) => p.text && p.text.trim().startsWith('{')) || parts[parts.length - 1];
+    const rawContent = textPart?.text?.trim() || '';
 
     if (!rawContent) {
       console.error('[LP Briefing Engine] Google returned empty candidate content.');
@@ -147,11 +328,14 @@ Is Entrepreneur Mode: ${isEntrepreneurMode ? 'YES' : 'NO'}`;
     console.error('[LP Briefing Engine Fallback Triggered]:', error.message || error);
 
     const emergencyBriefing = {
-      insightType: "BUDGET INSIGHT",
-      title: "Stay on Track",
-      body: "Your financial ledger is currently secure and balanced. Review your upcoming bills for the week to ensure zero coverage gaps. Maintain your defensive posture until the next cycle drops."
+      insightType: 'BUDGET INSIGHT',
+      urgency: 'normal',
+      title: 'Ledger On Track',
+      summary: 'Your checking balance and upcoming bill schedule are synced and ready for review. Keep an eye on your Safe to Spend cushion before your next cycle.',
+      nextMove: 'Open your Bills tab to confirm upcoming due dates for the week.',
+      body: 'Your checking balance and upcoming bill schedule are synced and ready for review. Open your Bills tab to confirm upcoming due dates for the week.'
     };
-    
+
     return new Response(JSON.stringify({ briefing: emergencyBriefing }), {
       status: 200,
       headers: {

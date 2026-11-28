@@ -90,6 +90,7 @@ function LedgerApp() {
   const [qabDrawerTab, setQabDrawerTab] = useState("bills");
   const [isNotificationsOpen, setIsNotificationsOpen] = useState(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
+  const [initialSettingsView, setInitialSettingsView] = useState("main");
   const [isTransferOpen, setIsTransferOpen] = useState(false);
   const [isCashOutOpen, setIsCashOutOpen] = useState(false);
   const [isAddAccountOpen, setIsAddAccountOpen] = useState(false);
@@ -725,31 +726,78 @@ function LedgerApp() {
     }
   };
 
+  // === PUSH NOTIFICATION TAP ROUTING ENGINE ===
+  const handlePushNotificationRoute = (payloadData = {}) => {
+    if (!payloadData) return;
+
+    // 1. Direct Smart Credit Offer Shortcut (from 1st/15th promo push)
+    if (payloadData.openOffer === "smart-credit" || payloadData.route === "settings-offers") {
+      setIsNotificationsOpen(false);
+      setInitialSettingsView("offers");
+      setIsSettingsOpen(true);
+      return;
+    }
+
+    // 2. AI Briefing / Birthday Alert -> Open Command Center
+    if (payloadData.route === "notifications") {
+      setIsSettingsOpen(false);
+      setIsNotificationsOpen(true);
+      if (payloadData.triggerBirthdayConfetti === "true") {
+        setTimeout(() => triggerVictory(), 500);
+      }
+      return;
+    }
+
+    // 3. Direct Tab Navigation (bills, accounts, todo, activity, home)
+    const validTabs = ["home", "accounts", "bills", "activity", "todo"];
+    if (payloadData.route && validTabs.includes(payloadData.route)) {
+      setIsNotificationsOpen(false);
+      setIsSettingsOpen(false);
+      changeTab(payloadData.route);
+    }
+  };
+
   // === RETENTION ROUTING CAPTURE ENGINE ===
   useEffect(() => {
     setIsMounted(true);
     const isDemo = window.location.hostname.includes("demo");
     if (isDemo) setIsDemoMode(true);
 
+    // Handle deep links when launched directly from a push notification URL
+    if (typeof window !== "undefined") {
+      const params = new URLSearchParams(window.location.search);
+      const offerParam = params.get("offer");
+      const tabParam = params.get("tab");
+
+      if (offerParam === "smart-credit") {
+        setTimeout(() => {
+          setInitialSettingsView("offers");
+          setIsSettingsOpen(true);
+        }, 400);
+        window.history.replaceState({}, document.title, window.location.pathname);
+      } else if (tabParam) {
+        if (tabParam === "notifications") {
+          setTimeout(() => setIsNotificationsOpen(true), 400);
+        } else if (["home", "accounts", "bills", "activity", "todo"].includes(tabParam)) {
+          setTimeout(() => changeTab(tabParam), 200);
+        }
+        window.history.replaceState({}, document.title, window.location.pathname);
+      }
+    }
+
     if (typeof window !== "undefined" && "serviceWorker" in navigator) {
       navigator.serviceWorker.addEventListener("message", (event) => {
-        const payloadData = event.data?.data;
-        if (payloadData?.route) {
-          setTimeout(() => changeTab(payloadData.route), 100);
-          if (payloadData.triggerBirthdayConfetti === "true") {
-            setTimeout(() => triggerVictory(), 600);
-          }
+        const payloadData = event.data?.data || event.data;
+        if (payloadData) {
+          setTimeout(() => handlePushNotificationRoute(payloadData), 100);
         }
       });
     }
 
     if (messaging) {
       onMessage(messaging, (payload) => {
-        if (payload.data?.route) {
-          setIsNotificationsOpen(true);
-          if (payload.data.triggerBirthdayConfetti === "true") {
-            triggerVictory();
-          }
+        if (payload?.data) {
+          handlePushNotificationRoute(payload.data);
         }
       });
     }
@@ -914,7 +962,7 @@ function LedgerApp() {
           </div>
 
           <div className="flex items-center gap-2 relative z-30">
-            <button onClick={() => setIsSettingsOpen(true)} className={`relative w-10 h-10 rounded-full flex items-center justify-center border transition-colors shadow-sm ${isDarkMode ? "bg-slate-800 border-slate-700 text-slate-300" : "bg-white border-slate-100 text-slate-400"}`} style={{ color: isSettingsOpen ? signatureColor : undefined }}>
+            <button onClick={() => { setInitialSettingsView("main"); setIsSettingsOpen(true); }} className={`relative w-10 h-10 rounded-full flex items-center justify-center border transition-colors shadow-sm ${isDarkMode ? "bg-slate-800 border-slate-700 text-slate-300" : "bg-white border-slate-100 text-slate-400"}`} style={{ color: isSettingsOpen ? signatureColor : undefined }}>
               <SettingsIcon size={18} />
             </button>
             <button onClick={handleLogout} className={`h-10 px-3.5 rounded-full flex items-center justify-center gap-2 border transition-colors shadow-sm ${isDarkMode ? "bg-slate-800 border-slate-700 text-red-400 hover:bg-red-900/30" : "bg-white border-slate-100 text-red-500 hover:bg-red-50"}`}>
@@ -1196,7 +1244,11 @@ function LedgerApp() {
             user={user} 
             isDarkMode={isDarkMode} 
             setIsDarkMode={setIsDarkMode} 
-            setIsSettingsOpen={setIsSettingsOpen} 
+            setIsSettingsOpen={(val) => {
+              setIsSettingsOpen(val);
+              if (!val) setInitialSettingsView("main");
+            }} 
+            initialSettingsView={initialSettingsView}
             handleRolloverMonth={handleRolloverMonth} 
             handleFactoryReset={handleFactoryReset} 
             resetConfirm={resetConfirm} 

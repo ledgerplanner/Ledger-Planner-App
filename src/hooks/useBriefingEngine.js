@@ -169,6 +169,8 @@ export const useBriefingEngine = ({
   const localDayName = now.toLocaleDateString('en-US', { weekday: 'long' });
   const cacheKey = `lp_ai_briefing_${user?.uid || 'guest'}_${localDateStr}_${currentPeriod}_${isEntrepreneurMode ? 'ent' : 'std'}`;
 
+  const hasLiveLedgerData = (accounts && accounts.length > 0) || (bills && bills.length > 0) || (transactions && transactions.length > 0);
+
   // Birthday & Birthday Eve verification
   const { isBirthdayToday, isBirthdayEve } = useMemo(() => {
     if (!user?.birthday) return { isBirthdayToday: false, isBirthdayEve: false };
@@ -193,7 +195,8 @@ export const useBriefingEngine = ({
         const cachedRaw = sessionStorage.getItem(cacheKey);
         if (cachedRaw) {
           const parsedCache = JSON.parse(cachedRaw);
-          if (parsedCache && parsedCache.title) {
+          const isStalePlaceholder = parsedCache?.isEmptyVault || parsedCache?.title === "Vault Ready";
+          if (parsedCache && parsedCache.title && (!isStalePlaceholder || !hasLiveLedgerData)) {
             setAiBriefing(parsedCache);
             return;
           }
@@ -228,7 +231,7 @@ export const useBriefingEngine = ({
       const data = await response.json();
       if (data?.briefing) {
         setAiBriefing(data.briefing);
-        if (typeof window !== 'undefined') {
+        if (typeof window !== 'undefined' && !data.briefing.isEmptyVault && data.briefing.title !== "Vault Ready") {
           try {
             sessionStorage.setItem(cacheKey, JSON.stringify(data.briefing));
           } catch (e) {
@@ -250,6 +253,7 @@ export const useBriefingEngine = ({
     }
   }, [
     cacheKey,
+    hasLiveLedgerData,
     userName,
     user?.displayName,
     accounts,

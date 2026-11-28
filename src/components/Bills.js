@@ -97,6 +97,31 @@ export default function Bills({
     { name: "December", short: "Dec", idx: 11 }
   ];
 
+  // Update #3: Helper to compute actual amount paid on standard or installment bills
+  const getActualPaidAmount = (b) => {
+    if (b.isInstallment) {
+      const paid = Number(b.paidAmount) || 0;
+      if (paid > 0) return paid;
+      return b.isPaid ? (Number(b.totalAmount) || Number(b.amount) || 0) : 0;
+    }
+    return b.isPaid ? (Number(b.amount) || 0) : 0;
+  };
+
+  // Update #4: Helper to project recurring due date strings into target month/year
+  const getProjectedDateLabel = (bill, targetMonthIdx, targetYear) => {
+    if (!bill.rawDate) return bill.fullDate || "TBD";
+    const parts = bill.rawDate.split("-");
+    if (parts.length !== 3) return bill.fullDate || "TBD";
+    const origDay = parseInt(parts[2], 10);
+    const maxDayInTargetMonth = new Date(targetYear, targetMonthIdx + 1, 0).getDate();
+    const clampedDay = Math.min(origDay, maxDayInTargetMonth);
+    const projectedDate = new Date(targetYear, targetMonthIdx, clampedDay);
+    if (targetYear !== currentYear) {
+      return projectedDate.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+    }
+    return projectedDate.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+  };
+
   const getClosingBalanceForMonth = (mIdx) => {
     if (mIdx === currentMonthIndex) {
       const liveAccountsTotal = accounts
@@ -153,7 +178,7 @@ export default function Bills({
 
       // Ensure past months only show what was definitively paid in that month
       if (mIdx < currentMonthIndex) {
-        return b.isPaid && bMonth === mIdx;
+        return (b.isPaid || (b.isInstallment && (Number(b.paidAmount) || 0) > 0)) && bMonth === mIdx;
       }
 
       // Ensure current month shows current month items OR past debts rolling forward
@@ -184,8 +209,7 @@ export default function Bills({
       .reduce((sum, b) => sum + (Number(b.amount) || 0), 0);
       
     const totalPaid = monthBills
-      .filter((b) => b.isPaid)
-      .reduce((sum, b) => sum + (b.isInstallment ? Math.max(0, (Number(b.totalAmount) || 0) - (Number(b.paidAmount) || 0)) : (Number(b.amount) || 0)), 0);
+      .reduce((sum, b) => sum + getActualPaidAmount(b), 0);
       
     return { monthBills, totalDue, totalPaid };
   };
@@ -226,20 +250,23 @@ export default function Bills({
     .filter((b) => !b.isPaid)
     .reduce((sum, b) => sum + (Number(b.amount) || 0), 0);
   const horizonTotalPaid = horizonBills
-    .filter((b) => b.isPaid)
-    .reduce((sum, b) => sum + (b.isInstallment ? Math.max(0, (Number(b.totalAmount) || 0) - (Number(b.paidAmount) || 0)) : (Number(b.amount) || 0)), 0);
+    .reduce((sum, b) => sum + getActualPaidAmount(b), 0);
 
-  // HERO METRICS
+  // HERO METRICS (Annual Scope)
   const annualBills = bills.filter((b) => {
     if (!b.rawDate) return false;
     const parts = b.rawDate.split("-");
     return parseInt(parts[0], 10) === currentYear;
   });
+  const annualPaid = annualBills.reduce((sum, b) => sum + getActualPaidAmount(b), 0);
   const annualTotal = annualBills.reduce((sum, b) => {
-    const amt = (b.isInstallment && b.isPaid) ? Math.max(0, (Number(b.totalAmount) || 0) - (Number(b.paidAmount) || 0)) : (Number(b.amount) || 0);
-    return sum + amt;
+    if (b.isInstallment) {
+      const fullInstallment = Number(b.totalAmount) || Number(b.amount) || 0;
+      const paidSoFar = getActualPaidAmount(b);
+      return sum + Math.max(fullInstallment, paidSoFar);
+    }
+    return sum + (Number(b.amount) || 0);
   }, 0);
-  const annualPaid = annualBills.filter((b) => b.isPaid).reduce((sum, b) => sum + (b.isInstallment ? Math.max(0, (Number(b.totalAmount) || 0) - (Number(b.paidAmount) || 0)) : (Number(b.amount) || 0)), 0);
   const annualProgressPercentage = annualTotal === 0 ? 0 : Math.max(0, Math.min((annualPaid / annualTotal) * 100, 100));
 
   let trueAnnualDue = 0;
@@ -259,7 +286,8 @@ export default function Bills({
   const displayMonthLabel = currentMonthData.name.length <= 5 ? currentMonthData.name.toUpperCase() : currentMonthData.short.toUpperCase();
   
   const recurringPillText = `${displayMonthLabel}'S RECURRING`;
-  const paidPillText = `BILLS PAID IN ${displayMonthLabel}`;
+  // Update #2: Annual Paid Pill Label matching annual gauge
+  const paidPillText = `BILLS PAID IN ${currentYear}`;
   const dueThisMonthText = `DUE IN ${displayMonthLabel}`;
   const dueThisYearText = `DUE IN ${currentYear}`;
 
@@ -330,7 +358,7 @@ export default function Bills({
             </div>
           )}
 
-          {/* Pill 2: Total Paid (Slate Gray if $0, Emerald Green if > $0) */}
+          {/* Pill 2: Bills Paid in Current Year (Slate Gray if $0, Emerald Green if > $0) */}
           <div 
             className={`w-full py-2.5 px-4 rounded-xl border flex items-center justify-between shadow-sm transform transition-all duration-[600ms] delay-[300ms] ${isMounted ? "translate-x-0 opacity-100" : "-translate-x-12 opacity-0"} ${annualPaid === 0 ? (isDarkMode ? 'bg-slate-500/10 border-slate-700/80 text-[#64748B]' : 'bg-slate-50 border-slate-200 text-[#64748B]') : (isDarkMode ? 'bg-emerald-500/10 border-emerald-900/50 text-[#10B981]' : 'bg-emerald-50 border-emerald-200 text-[#10B981]')}`}
             style={{ transitionTimingFunction: 'cubic-bezier(0.16, 1, 0.3, 1)' }}
@@ -759,6 +787,8 @@ export default function Bills({
                           const displayStatusText = useRecurringLabel ? "RECURRING" : (isStrictlyOverdue ? "OVERDUE" : isDueToday ? "DUE NOW" : "DUE");
                           const statusColorClass = useRecurringLabel ? "text-slate-400 font-bold" : (isUrgent ? "text-red-500" : "text-slate-400");
                           const blockIconUrgentClass = useRecurringLabel ? (isDarkMode ? "bg-slate-900/50 border-slate-700" : "bg-slate-50 border-slate-200") : (isUrgent ? (isDarkMode ? "bg-red-900/20 border-red-900/50" : "bg-red-50 border-red-100") : (isDarkMode ? "bg-slate-900/50 border-slate-700" : "bg-slate-50 border-slate-200"));
+                          // Update #4: Project due date into the viewed future month
+                          const displayedDueDate = useRecurringLabel ? getProjectedDateLabel(bill, m.idx, currentYear) : (bill.fullDate || "TBD");
                           
                           return (
                             <div key={bill.id} className={`flex flex-col p-4 rounded-[1.5rem] border shadow-sm transition-all active:scale-[0.98] ${isDarkMode ? "bg-slate-800/50 border-slate-700 hover:bg-slate-800" : "bg-white border-slate-100 hover:bg-slate-50"}`}>
@@ -791,7 +821,7 @@ export default function Bills({
                                         {displayStatusText}
                                       </span>
                                       <span className={`text-[10px] min-[360px]:text-xs font-bold ${isDarkMode ? "text-slate-300" : "text-slate-600"}`}>
-                                        {bill.fullDate || "TBD"}
+                                        {displayedDueDate}
                                       </span>
                                     </div>
                                     <div className={`px-2 min-[360px]:px-2.5 py-1 rounded-[8px] border font-black text-sm min-[360px]:text-base tracking-tighter shrink-0 text-[#1877F2] drop-shadow-[0_0_12px_rgba(24,119,242,0.7)] ${isDarkMode ? "bg-blue-900/20 border-blue-500/30" : "bg-blue-50 border-blue-200"} whitespace-nowrap`}>
@@ -839,7 +869,7 @@ export default function Bills({
                                         {displayStatusText}
                                       </span>
                                       <span className={`text-[10px] min-[360px]:text-xs font-bold ${isDarkMode ? "text-slate-300" : "text-slate-600"}`}>
-                                        {bill.fullDate || "TBD"}
+                                        {displayedDueDate}
                                       </span>
                                     </div>
                                     <div className={`px-2 min-[360px]:px-2.5 py-1 rounded-[8px] border font-black text-sm min-[360px]:text-base tracking-tighter shrink-0 text-[#1877F2] drop-shadow-[0_0_12px_rgba(24,119,242,0.7)] ${isDarkMode ? "bg-blue-900/20 border-blue-500/30" : "bg-blue-50 border-blue-200"} whitespace-nowrap`}>
@@ -914,6 +944,8 @@ export default function Bills({
                       const parts = bill.rawDate ? bill.rawDate.split("-") : [];
                       const billMonthIdx = parts.length === 3 ? parseInt(parts[1], 10) - 1 : currentMonthIndex;
                       const useRecurringLabel = bill.isRecurring && 12 > billMonthIdx;
+                      // Update #4: Project due date into next year if recurring
+                      const displayedHorizonDate = useRecurringLabel ? getProjectedDateLabel(bill, billMonthIdx, currentYear + 1) : (bill.fullDate || "TBD");
                       
                       return (
                         <div key={bill.id} className={`flex flex-col p-4 rounded-[1.5rem] border shadow-sm transition-all active:scale-[0.98] ${isDarkMode ? "bg-slate-800/50 border-slate-700 hover:bg-slate-800" : "bg-white border-slate-100 hover:bg-slate-50"}`}>
@@ -943,7 +975,7 @@ export default function Bills({
                                     {useRecurringLabel ? "RECURRING" : "DUE"}
                                   </span>
                                   <span className={`text-[10px] min-[360px]:text-xs font-bold ${isDarkMode ? "text-slate-300" : "text-slate-600"}`}>
-                                    {bill.fullDate || "TBD"}
+                                    {displayedHorizonDate}
                                   </span>
                                 </div>
                                 <div className={`px-2 min-[360px]:px-2.5 py-1 rounded-[8px] border font-black text-sm min-[360px]:text-base tracking-tighter shrink-0 text-[#1877F2] drop-shadow-[0_0_12px_rgba(24,119,242,0.7)] ${isDarkMode ? "bg-blue-900/20 border-blue-500/30" : "bg-blue-50 border-blue-200"} whitespace-nowrap`}>
@@ -991,7 +1023,7 @@ export default function Bills({
                                     {useRecurringLabel ? "RECURRING" : "DUE"}
                                   </span>
                                   <span className={`text-[10px] min-[360px]:text-xs font-bold ${isDarkMode ? "text-slate-300" : "text-slate-600"}`}>
-                                    {bill.fullDate || "TBD"}
+                                    {displayedHorizonDate}
                                   </span>
                                 </div>
                                 <div className={`px-2 min-[360px]:px-2.5 py-1 rounded-[8px] border font-black text-sm min-[360px]:text-base tracking-tighter shrink-0 text-[#1877F2] drop-shadow-[0_0_12px_rgba(24,119,242,0.7)] ${isDarkMode ? "bg-blue-900/20 border-blue-500/30" : "bg-blue-50 border-blue-200"} whitespace-nowrap`}>
@@ -1066,22 +1098,16 @@ export default function Bills({
                         </span>
                       </div>
                       <div className={`px-2 min-[360px]:px-2.5 py-1 rounded-[8px] border font-black text-sm min-[360px]:text-base tracking-tighter shrink-0 transition-colors ${isDarkMode ? "bg-slate-800/50 text-slate-400 border-slate-700" : "bg-slate-50 text-slate-500 border-slate-200"} whitespace-nowrap`}>
-                        {currencySymbol}{(bill.isInstallment ? Math.max(0, (Number(bill.totalAmount) || 0) - (Number(bill.paidAmount) || 0)) : (Number(bill.amount) || 0)).toFixed(2)}
+                        {currencySymbol}{getActualPaidAmount(bill).toFixed(2)}
                       </div>
                     </div>
 
-                    {/* LEVEL 3 */}
+                    {/* LEVEL 3: Update #1 Single Confirmation Revert */}
                     <div className="flex items-center justify-center w-full">
                       <button
                         onClick={(e) => { 
                           e.stopPropagation(); 
-                          openGlobalAction?.(
-                            "Revert Payment",
-                            "Are you sure this bill has not been paid? Funds will be returned to the original account if you proceed.",
-                            "Revert",
-                            true,
-                            () => handleBillClick?.(bill.id)
-                          );
+                          handleBillClick?.(bill.id);
                         }}
                         className={`w-full max-w-[200px] px-3 min-[360px]:px-5 py-2 min-[360px]:py-2.5 rounded-xl font-black text-[10px] uppercase tracking-widest border transition-all active:scale-95 flex items-center justify-center gap-1.5 whitespace-nowrap ${isDarkMode ? "bg-red-900/20 border-red-900/50 text-red-400" : "bg-red-50 border-red-200 text-red-600"}`}
                       >
@@ -1098,7 +1124,7 @@ export default function Bills({
 
       </main>
 
-      {/* FIX #5: The Chronological Lock Alert Modal Built In natively */}
+      {/* The Chronological Lock Alert Modal Built In natively */}
       {chronoLock.isOpen && (
         <div className="fixed inset-0 z-[200] flex items-center justify-center px-4">
           <div className="absolute inset-0 bg-slate-900/40 backdrop-blur-sm" onClick={() => setChronologicalLock({ isOpen: false, billName: "" })}></div>

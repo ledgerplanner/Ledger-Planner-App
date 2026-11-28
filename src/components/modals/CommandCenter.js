@@ -247,7 +247,6 @@ export default function CommandCenter({
   };
 
   const aiData = aiBriefingText;
-  const isAlertBriefing = aiData?.urgency === "alert" || aiData?.insightType === "SUBSCRIPTION ALERT";
   const allAlerts = [...reminderAlerts, ...activeAlerts];
 
   return (
@@ -332,26 +331,20 @@ export default function CommandCenter({
 
           {!isLoadingBriefing && aiData && !isAiBannerDismissed && (
             <div className={`relative p-5 rounded-[2rem] border overflow-hidden shadow-2xl transition-all duration-300 ${
-              isAlertBriefing
-                ? isDarkMode
-                  ? "bg-gradient-to-br from-orange-950/40 via-slate-900 to-[#0A0F1C] border-[#F97316]/40 shadow-[0_8px_30px_rgba(249,115,22,0.12)]"
-                  : "bg-gradient-to-br from-orange-50/90 to-white border-[#F97316]/40 shadow-[0_8px_30px_rgba(249,115,22,0.15)]"
-                : isDarkMode 
-                  ? "bg-gradient-to-br from-slate-900 to-[#0A0F1C] border-[#D4AF37]/30 shadow-[0_8px_30px_rgba(212,175,55,0.08)]" 
-                  : "bg-gradient-to-br from-[#FFFAF0] to-white border-[#D4AF37]/40 shadow-[0_8px_30px_rgba(212,175,55,0.15)]"
+              isDarkMode 
+                ? "bg-gradient-to-br from-slate-900 to-[#0A0F1C] border-[#D4AF37]/30 shadow-[0_8px_30px_rgba(212,175,55,0.08)]" 
+                : "bg-gradient-to-br from-[#FFFAF0] to-white border-[#D4AF37]/40 shadow-[0_8px_30px_rgba(212,175,55,0.15)]"
             }`}>
-              <div className={`absolute top-[-20%] right-[-10%] w-40 h-40 blur-3xl rounded-full pointer-events-none ${isAlertBriefing ? "bg-[#F97316]/20" : "bg-[#D4AF37]/20"}`}></div>
+              <div className="absolute top-[-20%] right-[-10%] w-40 h-40 blur-3xl rounded-full pointer-events-none bg-[#D4AF37]/20"></div>
               
               <div className="flex items-start gap-3 mb-3 relative z-10">
                 <div className="text-3xl leading-none select-none shrink-0 drop-shadow-sm">
-                  {isAlertBriefing ? "⚡" : "🤖"}
+                  🤖
                 </div>
                 <div className="flex-1 min-w-0">
                   <div className="flex justify-between items-center gap-1">
-                    <h4 className={`font-black uppercase tracking-widest text-[10px] truncate ${isAlertBriefing ? "text-[#F97316]" : "text-[#D4AF37]"}`}>
-                      {isAlertBriefing
-                        ? (aiData.insightType || "SUBSCRIPTION ALERT")
-                        : (isAM ? "AI MORNING BRIEFING" : "AI EVENING RECAP")}
+                    <h4 className="font-black uppercase tracking-widest text-[10px] truncate text-[#D4AF37]">
+                      {isAM ? "AI MORNING BRIEFING" : "AI EVENING RECAP"}
                     </h4>
                     <div className="flex items-center gap-1 shrink-0">
                       {typeof refreshBriefing === 'function' && (
@@ -393,17 +386,13 @@ export default function CommandCenter({
 
                 {aiData.nextMove && (
                   <div className={`p-3 rounded-2xl border flex items-start gap-2.5 ${
-                    isAlertBriefing
-                      ? isDarkMode
-                        ? "bg-[#F97316]/10 border-[#F97316]/30 text-orange-200"
-                        : "bg-orange-50 border-orange-200 text-slate-800"
-                      : isDarkMode
-                        ? "bg-slate-800/70 border-slate-700/80 text-slate-200"
-                        : "bg-slate-50 border-slate-200/80 text-slate-800"
+                    isDarkMode
+                      ? "bg-slate-800/70 border-slate-700/80 text-slate-200"
+                      : "bg-slate-50 border-slate-200/80 text-slate-800"
                   }`}>
-                    <Sparkles size={14} className={`shrink-0 mt-0.5 ${isAlertBriefing ? "text-[#F97316]" : "text-[#10B981]"}`} strokeWidth={2.5} />
+                    <Sparkles size={14} className="shrink-0 mt-0.5 text-[#10B981]" strokeWidth={2.5} />
                     <div className="min-w-0 flex-1">
-                      <span className={`block text-[9px] font-black uppercase tracking-widest mb-0.5 ${isAlertBriefing ? "text-[#F97316]" : "text-[#10B981]"}`}>
+                      <span className="block text-[9px] font-black uppercase tracking-widest mb-0.5 text-[#10B981]">
                         Next Best Move
                       </span>
                       <p className="text-[11px] font-bold leading-snug">

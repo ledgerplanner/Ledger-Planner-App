@@ -70,7 +70,8 @@ export default function Settings({
     { name: "Electric Lavender", hex: "#C084FC" }
   ];
 
-  const previousYear = new Date().getFullYear() - 1;
+  const currentYear = new Date().getFullYear();
+  const previousYear = currentYear - 1;
 
   useEffect(() => {
     if (!user || isDemoMode) return;
@@ -99,6 +100,30 @@ export default function Settings({
       if (triggerVictory) triggerVictory(); 
     } catch (err) {
       console.error("Failed to sync birthday date:", err);
+    }
+  };
+
+  // Update #1: Persist Income Structure selection to Firestore so it survives refreshes & syncs with background alerts
+  const handleSelectIncomeStructure = async (targetEntrepreneurState) => {
+    if (isEntrepreneurMode === targetEntrepreneurState) return;
+    if (setIsEntrepreneurMode) setIsEntrepreneurMode(targetEntrepreneurState);
+
+    if (!isDemoMode && user) {
+      try {
+        await setDoc(
+          doc(db, "users", user.uid),
+          { isEntrepreneurMode: targetEntrepreneurState },
+          { merge: true }
+        );
+      } catch (err) {
+        console.error("Failed to persist income structure mode:", err);
+      }
+    }
+
+    if (targetEntrepreneurState) {
+      openGlobalAction("Entrepreneur Mode Active", "Entrepreneur income routing successfully activated.", "Close", false, () => {}, true);
+    } else {
+      openGlobalAction("Standard Mode Active", "Standard W-2 Payday routing restored successfully.", "Close", false, () => {}, true);
     }
   };
 
@@ -427,11 +452,7 @@ export default function Settings({
                   <div className={`flex p-1 rounded-xl border ${isDarkMode ? "bg-slate-900 border-slate-800" : "bg-slate-100 border-slate-200"}`}>
                     
                     <button
-                      onClick={() => {
-                        if (!isEntrepreneurMode) return; 
-                        if (setIsEntrepreneurMode) setIsEntrepreneurMode(false);
-                        openGlobalAction("Standard Mode Active", "Standard W-2 Payday routing restored successfully.", "Close", false, () => {}, true);
-                      }}
+                      onClick={() => handleSelectIncomeStructure(false)}
                       disabled={!isEntrepreneurMode}
                       className={`flex-1 py-2.5 text-[10px] font-black uppercase tracking-widest rounded-lg transition-all ${
                         !isEntrepreneurMode
@@ -444,11 +465,7 @@ export default function Settings({
                     </button>
 
                     <button
-                      onClick={() => {
-                        if (isEntrepreneurMode) return; 
-                        if (setIsEntrepreneurMode) setIsEntrepreneurMode(true);
-                        openGlobalAction("Entrepreneur Mode Active", "Entrepreneur income routing successfully activated.", "Close", false, () => {}, true);
-                      }}
+                      onClick={() => handleSelectIncomeStructure(true)}
                       disabled={isEntrepreneurMode}
                       className={`flex-1 py-2.5 text-[10px] font-black uppercase tracking-widest rounded-lg transition-all ${
                         isEntrepreneurMode
@@ -537,6 +554,7 @@ export default function Settings({
                 <Shield size={16} strokeWidth={2.5} className="text-emerald-500" /> Security
               </h4>
 
+              {/* Update #3: Export both current year and previous year master ledgers */}
               <div className={`p-4 rounded-2xl border transition-all ${isDarkMode ? "bg-slate-800/40 border-slate-700/50" : "bg-white border-slate-200 shadow-sm"}`}>
                 <label className={`block text-[10px] font-black uppercase tracking-widest mb-3 flex items-center gap-1.5 ${isDarkMode ? "text-slate-400" : "text-slate-500"}`}>
                   📄 EXPORT MASTER LEDGER
@@ -549,15 +567,29 @@ export default function Settings({
                     </div>
                     <span className={`px-2 py-0.5 rounded border ${isDarkMode ? "bg-slate-800 border-slate-600 text-white" : "bg-white border-slate-200 text-slate-900"}`}>CSV Spreadsheet</span>
                   </div>
-                  <button
-                    onClick={() => { 
-                      if (handleExportData) handleExportData(previousYear); 
-                    }}
-                    className="w-full py-3 rounded-xl text-[10px] font-black uppercase tracking-widest text-white transition-all active:scale-[0.98]"
-                    style={{ backgroundColor: signatureColor }}
-                  >
-                    EXPORT {previousYear} DATA
-                  </button>
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      onClick={() => { 
+                        if (handleExportData) handleExportData(currentYear); 
+                      }}
+                      className="w-full py-3 rounded-xl text-[10px] font-black uppercase tracking-widest text-white transition-all active:scale-[0.98]"
+                      style={{ backgroundColor: signatureColor }}
+                    >
+                      EXPORT {currentYear} DATA
+                    </button>
+                    <button
+                      onClick={() => { 
+                        if (handleExportData) handleExportData(previousYear); 
+                      }}
+                      className={`w-full py-3 rounded-xl text-[10px] font-black uppercase tracking-widest border transition-all active:scale-[0.98] ${
+                        isDarkMode 
+                          ? "bg-slate-800 border-slate-700 text-slate-200 hover:bg-slate-700" 
+                          : "bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100"
+                      }`}
+                    >
+                      EXPORT {previousYear} DATA
+                    </button>
+                  </div>
                 </div>
               </div>
 

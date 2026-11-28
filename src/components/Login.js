@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from "react";
-import { Mail, Lock, Loader2, AlertCircle, CheckCircle2, Eye, EyeOff, Fingerprint, ShieldCheck } from "lucide-react";
+import { Mail, Lock, User, Loader2, AlertCircle, CheckCircle2, Eye, EyeOff, Fingerprint, ShieldCheck } from "lucide-react";
 import { auth } from "../firebase";
 import { sendPasswordResetEmail } from "firebase/auth";
 
@@ -11,6 +11,8 @@ export default function Login({
   handleGoogleLogin,
   authError,
   setAuthError,
+  firstName = "",
+  setFirstName,
   email,
   setEmail,
   password,
@@ -129,11 +131,10 @@ export default function Login({
     // Execute standard network authentication pipeline from parent container
     await handleAuthSubmit(e);
     
-    // Evaluate if the current hardware requires a progressive enrollment prompt
-    if (typeof window !== "undefined") {
+    // Only show enrollment prompt if authentication actually succeeded
+    if (typeof window !== "undefined" && auth.currentUser) {
       const isEnrolled = localStorage.getItem("lp_passkey_enrolled") === "true";
       if (!isEnrolled && email.trim() !== "") {
-        // Intercept user transition path to prompt asset security option overlay
         setTimeout(() => setShowEnrollmentModal(true), 600);
       }
     }
@@ -152,6 +153,8 @@ export default function Login({
       ? "bg-[#0F172A] border-slate-700 text-white placeholder-slate-600" 
       : "bg-slate-50 border-slate-200 text-slate-900 placeholder-slate-400"
   }`;
+
+  const isSubmitDisabled = !email || !password || (!isLoginMode && !firstName.trim());
 
   return (
     <div className={`h-screen w-full flex font-sans overflow-hidden transition-colors duration-500 ${isDarkMode ? "bg-[#0F172A]" : "bg-[#F8FAFC]"}`}>
@@ -229,6 +232,24 @@ export default function Login({
               </div>
             )}
 
+            {/* FIRST NAME (Create Account Only) */}
+            {!isLoginMode && (
+              <div className="space-y-1.5 animate-fade-in">
+                <label className={`text-[10px] font-black uppercase tracking-wider pl-1 transition-colors ${isDarkMode ? "text-slate-500" : "text-slate-400"}`}>First Name</label>
+                <div className="relative">
+                  <input 
+                    type="text" 
+                    required 
+                    value={firstName} 
+                    onChange={(e) => setFirstName && setFirstName(e.target.value)} 
+                    className={inputStyles} 
+                    placeholder="Your first name" 
+                  />
+                  <User className={`absolute left-4 top-1/2 -translate-y-1/2 ${isDarkMode ? "text-slate-500" : "text-slate-400"}`} size={20} />
+                </div>
+              </div>
+            )}
+
             {/* EMAIL */}
             <div className="space-y-1.5">
               <label className={`text-[10px] font-black uppercase tracking-wider pl-1 transition-colors ${isDarkMode ? "text-slate-500" : "text-slate-400"}`}>Email</label>
@@ -297,9 +318,9 @@ export default function Login({
             {/* SUBMIT BUTTON */}
             <button 
               type="submit" 
-              disabled={!email || !password} 
+              disabled={isSubmitDisabled} 
               className={`w-full mt-4 py-4 rounded-2xl font-black text-sm uppercase tracking-widest flex items-center justify-center gap-2 transition-all ${
-                !email || !password 
+                isSubmitDisabled 
                   ? isDarkMode ? "bg-slate-800 text-slate-500 cursor-not-allowed" : "bg-slate-200 text-slate-400 cursor-not-allowed" 
                   : "bg-[#1877F2] text-white shadow-[0_8px_20px_rgba(24,119,242,0.3)] hover:-translate-y-0.5 active:scale-95"
               }`}

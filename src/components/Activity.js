@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo } from "react";
-import { Search, Edit2, ChevronUp, ChevronDown } from "lucide-react";
+import { Search, Edit2, ChevronUp, ChevronDown, X } from "lucide-react";
 import { useLedger } from "../context/LedgerContext";
 
 export default function Activity({ 
@@ -39,12 +39,18 @@ export default function Activity({
     setIsMounted(true);
   }, []);
 
-  // 1. THE VISUAL FEED ENGINE (Lets everything through for the audit trail)
+  // 1. THE VISUAL FEED ENGINE (Lets everything through in All view; excludes internal transfers & cash-outs in Income/Expense views)
   const filteredTransactions = transactions.filter(tx => {
     const matchesSearch = tx.name.toLowerCase().includes(activitySearch.toLowerCase()) ||
       (tx.category && tx.category.toLowerCase().includes(activitySearch.toLowerCase()));
-    const matchesFilter = activityFilter === "All" || tx.type === activityFilter;
-    return matchesSearch && matchesFilter;
+    if (!matchesSearch) return false;
+
+    if (activityFilter === "All") return true;
+
+    const isInternalTransfer = tx.category === "Transfers (Venmo/Zelle)" && !tx.isDirectGoalEntry;
+    if (isInternalTransfer || tx.isCashOut) return false;
+
+    return tx.type === activityFilter;
   });
 
   const todayTransactions = useMemo(() => {
@@ -197,26 +203,43 @@ export default function Activity({
   const inPercentage = totalVolume > 0 ? (totalIncome / totalVolume) * 100 : 50;
 
   const isIncomeView = activityFilter === "Income";
-  
-  const targetTransactions = isIncomeView 
-    ? transactions.filter(t => {
-        const isInternalTransfer = t.category === "Transfers (Venmo/Zelle)" && !t.isDirectGoalEntry;
-        return t.type === "Income" && !isInternalTransfer && !t.isCashOut;
-      }) 
-    : transactions.filter(t => {
-        const isInternalTransfer = t.category === "Transfers (Venmo/Zelle)" && !t.isDirectGoalEntry;
-        return t.type === "Expense" && !isInternalTransfer;
-      }); 
 
-  const totalTargetAmount = targetTransactions.reduce((sum, t) => sum + t.amount, 0);
+  // Sync Breakdown Card with active search query and subtract refunds from matching expense categories
+  const searchFilteredAll = transactions.filter(tx => {
+    if (!isTypingSearch) return true;
+    const query = activitySearch.toLowerCase();
+    return tx.name.toLowerCase().includes(query) ||
+      (tx.category && tx.category.toLowerCase().includes(query));
+  });
 
-  const categoriesMap = targetTransactions.reduce((acc, t) => {
-    const catName = t.category || "Uncategorized";
-    acc[catName] = (acc[catName] || 0) + t.amount;
-    return acc;
-  }, {});
+  const categoriesMap = {};
+  if (isIncomeView) {
+    searchFilteredAll.forEach(t => {
+      const isInternalTransfer = t.category === "Transfers (Venmo/Zelle)" && !t.isDirectGoalEntry;
+      if (t.type === "Income" && !isInternalTransfer && !t.isCashOut) {
+        const catName = t.category || "Uncategorized";
+        categoriesMap[catName] = (categoriesMap[catName] || 0) + (Number(t.amount) || 0);
+      }
+    });
+  } else {
+    searchFilteredAll.forEach(t => {
+      const isInternalTransfer = t.category === "Transfers (Venmo/Zelle)" && !t.isDirectGoalEntry;
+      if (t.type === "Expense" && !isInternalTransfer) {
+        const catName = t.category || "Uncategorized";
+        categoriesMap[catName] = (categoriesMap[catName] || 0) + (Number(t.amount) || 0);
+      } else if (t.isRefund) {
+        const catName = t.category || "Uncategorized";
+        categoriesMap[catName] = (categoriesMap[catName] || 0) - (Number(t.amount) || 0);
+      }
+    });
+  }
 
-  const sortedCategories = Object.entries(categoriesMap).sort((a, b) => b[1] - a[1]);
+  const sortedCategories = Object.entries(categoriesMap)
+    .map(([name, amount]) => [name, Math.max(0, amount)])
+    .filter(([, amount]) => amount > 0)
+    .sort((a, b) => b[1] - a[1]);
+
+  const totalTargetAmount = sortedCategories.reduce((sum, [, amount]) => sum + amount, 0);
 
   const colors = [
     "#A855F7", "#EC4899", "#06B6D4", "#EAB308",
@@ -398,6 +421,15 @@ export default function Activity({
               value={activitySearch} onChange={(e) => setActivitySearch(e.target.value)}
               className="w-full py-4 px-3 bg-transparent text-sm font-bold outline-none placeholder-slate-400"
             />
+            {isTypingSearch && (
+              <button
+                onClick={() => setActivitySearch("")}
+                aria-label="Clear search"
+                className={`p-1.5 rounded-full shrink-0 transition-colors active:scale-95 ${isDarkMode ? "text-slate-400 hover:text-white hover:bg-slate-700" : "text-slate-400 hover:text-slate-700 hover:bg-slate-100"}`}
+              >
+                <X size={16} strokeWidth={2.5} />
+              </button>
+            )}
           </div>
         </div>
 

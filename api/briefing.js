@@ -16,6 +16,26 @@ const parseLocalDateMillis = (dateStr) => {
   return Date.UTC(year, month, day);
 };
 
+const formatCurrency = (val) => {
+  const num = Number(val) || 0;
+  const sign = num < 0 ? '-' : '';
+  return `${sign}$${Math.abs(num).toLocaleString('en-US', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  })}`;
+};
+
+const normalizeDollarFormatting = (text) => {
+  if (!text || typeof text !== 'string') return text;
+  // Convert any "$-123.45" into "-$123.45" and add commas to 4+ digit dollar figures
+  return text
+    .replace(/\$-(\d+(?:\.\d{2})?)/g, '-$$$1')
+    .replace(/(-?\$)(\d{4,})(\.\d{2})?/g, (_, prefix, intPart, decPart = '') => {
+      const withCommas = Number(intPart).toLocaleString('en-US');
+      return `${prefix}${withCommas}${decPart}`;
+    });
+};
+
 export default async function handler(req) {
   if (req.method === 'OPTIONS') {
     return new Response('OK', {
@@ -101,7 +121,7 @@ export default async function handler(req) {
           bMillis !== null ? Math.round((bMillis - todayMillis) / msPerDay) : null;
         return {
           name: b.name || 'Unnamed Bill',
-          amount: Number(b.amount) || 0,
+          amount: formatCurrency(b.amount),
           category: b.category || 'General',
           dueDate: b.fullDate || b.rawDate || 'TBD',
           rawDate: b.rawDate || '',
@@ -117,9 +137,12 @@ export default async function handler(req) {
         return a.daysUntilDue - b.daysUntilDue;
       });
 
-    const currentMonthUnpaidTotal = unpaidBillsSorted
+    const currentMonthUnpaidTotal = safeBillsRaw
+      .filter((b) => !b.isPaid)
       .filter((b) => {
-        if (b.isOverdue) return true;
+        const bMillis = parseLocalDateMillis(b.rawDate);
+        const daysUntilDue = bMillis !== null ? Math.round((bMillis - todayMillis) / msPerDay) : null;
+        if (b.isOverdue || (daysUntilDue !== null && daysUntilDue < 0)) return true;
         if (!b.rawDate) return false;
         const parts = b.rawDate.split('-');
         if (parts.length !== 3) return false;
@@ -128,7 +151,7 @@ export default async function handler(req) {
           parseInt(parts[0], 10) === currentYearIdx
         );
       })
-      .reduce((sum, b) => sum + b.amount, 0);
+      .reduce((sum, b) => sum + (Number(b.amount) || 0), 0);
 
     const trueSafeToSpend = totalLiquidCash - currentMonthUnpaidTotal;
 
@@ -155,7 +178,7 @@ export default async function handler(req) {
             label: key,
             date: entry.date,
             daysAway,
-            expectedIncome: Number(entry.income) || 0
+            expectedIncome: formatCurrency(entry.income)
           };
         })
         .filter(Boolean)
@@ -174,7 +197,7 @@ export default async function handler(req) {
     // 5. RECENT TRANSACTIONS SUMMARY (FOR EVENING RECAP)
     const recentTransactions = safeTransactionsRaw.slice(0, 8).map((tx) => ({
       name: tx.name || 'Transaction',
-      amount: Number(tx.amount) || 0,
+      amount: formatCurrency(tx.amount),
       type: tx.type || 'Expense',
       category: tx.category || 'General',
       date: tx.date || ''
@@ -189,6 +212,7 @@ export default async function handler(req) {
       return new Response(
         JSON.stringify({
           briefing: {
+            isEmptyVault: true,
             insightType: 'BUDGET INSIGHT',
             urgency: 'normal',
             title: 'Vault Ready',
@@ -213,19 +237,20 @@ export default async function handler(req) {
     const systemInstruction = `You are the personal wealth strategist inside Ledger Planner 2.0, speaking directly to ${userName || 'Founder'}.
 Analyze the exact pre-computed financial snapshot below and generate a crisp, grounded, high-value briefing.
 
-STRICT ACCURACY RULES:
+STRICT ACCURACY & FORMATTING RULES:
 1. NEVER recommend paying routine bills or subscriptions from Savings Goals or Credit/Borrow/Loan accounts. Only Checking/Cash accounts pay bills.
 2. NEVER invent categories or guess what a merchant is. Use the exact bill name, category, dollar amount, and daysUntilDue provided.
-3. ONLY set insightType to "SUBSCRIPTION ALERT" and urgency to "alert" if "Urgent Subscriptions Due Within 48 Hours" is non-empty OR "Overdue Or Due Today Bills" is non-empty OR "True Safe To Spend" is negative. Otherwise, set insightType to "BUDGET INSIGHT" and urgency to "normal".
-4. Do NOT treat a bill 4+ days away as an immediate emergency if True Safe To Spend is comfortably positive.
+3. CURRENCY FORMATTING: Always place the minus sign BEFORE the dollar sign for negative amounts (e.g., "-$324.50", NEVER "$-324.50") and always include commas for thousands (e.g., "$1,444.00").
+4. ONLY set insightType to "SUBSCRIPTION ALERT" and urgency to "alert" if "Urgent Subscriptions Due Within 48 Hours" is non-empty OR "Overdue Or Due Today Bills" is non-empty OR "True Safe To Spend" is negative. Otherwise, set insightType to "BUDGET INSIGHT" and urgency to "normal".
+5. Do NOT treat a bill 4+ days away as an immediate emergency if True Safe To Spend is comfortably positive.
 
 STYLE & COPYWRITING RULES:
-- BANNED PHRASES: Never use corporate buzzwords like "operating capital", "functional operational baseline", "near-term obligations", "defensive posture", "liquidity assessment", or "telemetry". Write like a sharp, clear-headed human advisor.
-- TITLE: Must be 2 to 4 punchy words maximum so it fits on a single line (e.g. "Strong Runway Ahead", "Netflix Auto-Draft Tomorrow", "Tight Pre-Payday Cushion").
-- SUMMARY: Exactly 2 concise sentences citing exact dollar figures from the snapshot.
-  * If Window is AM: Focus on your liquid cash cushion, upcoming bill timing, and daily spending allowance until payday.
-  * If Window is PM: Focus on today's spending activity, remaining Safe to Spend balance, and readiness for the next few days.
-- NEXT MOVE: 1 concrete, practical sentence telling the user the single smartest action right now.
+- BANNED PHRASES: Never use corporate buzzwords like "operating capital", "functional operational baseline", "near-term obligations", "defensive posture", "liquidity assessment", "telemetry", or "is sitting at". Write like a sharp, clear-headed human advisor.
+- TITLE: Must be 2 to 4 punchy words maximum so it fits on a single line (e.g., "Strong Runway Ahead", "Netflix Auto-Draft Tomorrow", "Tight Cash Before Payday").
+- SUMMARY: Maximum 2 short, punchy sentences citing exact dollar figures from the snapshot. Get straight to the numbers without filler openings.
+  - If Window is AM: Highlight available cash vs. upcoming bills, Safe to Spend, and daily allowance until payday.
+  - If Window is PM: Highlight today's spending or cash position, remaining unpaid bills this month, and readiness for tomorrow.
+- NEXT MOVE: 1 crisp, actionable sentence (under 20 words) telling the user the single smartest step right now.
 - BODY: Combine the summary and nextMove cleanly into one smooth paragraph for fallback compatibility.
 
 SPECIAL MODES:
@@ -238,13 +263,13 @@ Evaluation Window: ${currentPeriod || 'AM'}
 Mode: ${isEntrepreneurMode ? 'Entrepreneur / Creator Mode' : 'Standard Payday Mode'}
 
 EXACT VAULT SNAPSHOT:
-- Liquid Checking & Cash Balance: $${totalLiquidCash.toFixed(2)} (${JSON.stringify(liquidCashAccounts.map((a) => ({ name: a.name, balance: Number(a.balance) || 0 })))})
-- Remaining Unpaid Bills This Month: $${currentMonthUnpaidTotal.toFixed(2)}
-- True Safe To Spend: $${trueSafeToSpend.toFixed(2)}
-- Next Scheduled Payday: ${nextPaydayInfo ? `${nextPaydayInfo.label} on ${nextPaydayInfo.date} (in ${nextPaydayInfo.daysAway} days, expected +$${nextPaydayInfo.expectedIncome.toFixed(2)})` : 'None scheduled'}
-- Daily Spending Allowance Until Payday: ${dailySpendingAllowance !== null ? `$${dailySpendingAllowance.toFixed(2)}/day` : 'N/A'}
-- Savings Goals (DO NOT USE FOR BILLS): ${JSON.stringify(savingsGoalAccounts.map((g) => ({ name: g.name, balance: Number(g.balance) || 0 })))}
-- Credit / Borrow / Other Accounts (DO NOT USE FOR BILLS): ${JSON.stringify(otherOrCreditAccounts.map((c) => ({ name: c.name, type: c.type, balance: Number(c.balance) || 0 })))}
+- Liquid Checking & Cash Balance: ${formatCurrency(totalLiquidCash)} (${JSON.stringify(liquidCashAccounts.map((a) => ({ name: a.name, balance: formatCurrency(a.balance) })))})
+- Remaining Unpaid Bills This Month: ${formatCurrency(currentMonthUnpaidTotal)}
+- True Safe To Spend: ${formatCurrency(trueSafeToSpend)}
+- Next Scheduled Payday: ${nextPaydayInfo ? `${nextPaydayInfo.label} on ${nextPaydayInfo.date} (in ${nextPaydayInfo.daysAway} days, expected +${nextPaydayInfo.expectedIncome})` : 'None scheduled'}
+- Daily Spending Allowance Until Payday: ${dailySpendingAllowance !== null ? `${formatCurrency(dailySpendingAllowance)}/day` : 'N/A'}
+- Savings Goals (DO NOT USE FOR BILLS): ${JSON.stringify(savingsGoalAccounts.map((g) => ({ name: g.name, balance: formatCurrency(g.balance) })))}
+- Credit / Borrow / Other Accounts (DO NOT USE FOR BILLS): ${JSON.stringify(otherOrCreditAccounts.map((c) => ({ name: c.name, type: c.type, balance: formatCurrency(c.balance) })))}
 - Urgent Subscriptions Due Within 48 Hours: ${JSON.stringify(urgentSubscriptions)}
 - Overdue Or Due Today Bills: ${JSON.stringify(overdueOrDueTodayBills)}
 - Next 5 Chronological Unpaid Bills: ${JSON.stringify(unpaidBillsSorted.slice(0, 5))}
@@ -316,7 +341,15 @@ EXACT VAULT SNAPSHOT:
     const cleanJson = rawContent.replace(/^```json\s*/i, '').replace(/\s*```$/, '').trim();
     const parsedBriefing = JSON.parse(cleanJson);
 
-    return new Response(JSON.stringify({ briefing: parsedBriefing }), {
+    const formattedBriefing = {
+      ...parsedBriefing,
+      title: normalizeDollarFormatting(parsedBriefing.title),
+      summary: normalizeDollarFormatting(parsedBriefing.summary),
+      nextMove: normalizeDollarFormatting(parsedBriefing.nextMove),
+      body: normalizeDollarFormatting(parsedBriefing.body),
+    };
+
+    return new Response(JSON.stringify({ briefing: formattedBriefing }), {
       status: 200,
       headers: {
         'Content-Type': 'application/json',

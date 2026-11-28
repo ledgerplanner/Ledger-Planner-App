@@ -78,7 +78,7 @@ const getEasternClockParts = (dateObj = new Date()) => {
 
 export default async function handler(req, res) {
   try {
-    // 6. Verify Vercel CRON_SECRET when configured
+    // Verify Vercel CRON_SECRET when configured
     const cronSecret = process.env.CRON_SECRET;
     if (cronSecret) {
       const authHeader = req.headers?.authorization || '';
@@ -96,10 +96,9 @@ export default async function handler(req, res) {
     const usersSnapshot = await db.collection('users').get();
     let sentCount = 0;
 
-    // 1. Align AI model endpoint with api/briefing.js
     const geminiEndpoint = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${apiKey}`;
 
-    // 2. Anchor calendar and AM/PM window to Eastern Time
+    // Anchor calendar and AM/PM shift window to Eastern Time
     const clock = getEasternClockParts();
     const isAM = clock.hour >= 5 && clock.hour < 17;
     const period = isAM ? 'AM' : 'PM';
@@ -125,6 +124,15 @@ export default async function handler(req, res) {
 
       if (!fcmToken) continue;
 
+      // Read user's 4 notification toggles (all ON by default)
+      const savedPrefs = userData.notificationPreferences || {};
+      const prefs = {
+        bills: savedPrefs.bills !== false,
+        paydayAndBalance: savedPrefs.paydayAndBalance !== false,
+        briefingsAndTasks: savedPrefs.briefingsAndTasks !== false,
+        offers: savedPrefs.offers !== false,
+      };
+
       const pushPayloads = [];
 
       // === 1. HYDRATE USER CONTEXT & BIRTHDAY CALCULATION ===
@@ -140,7 +148,7 @@ export default async function handler(req, res) {
       const paydayDoc = await db.collection(`users/${userDoc.id}/settings`).doc('paydayConfig').get();
       const paydayConfig = paydayDoc.exists ? paydayDoc.data() : null;
 
-      // Fetch Upcoming Bills
+      // Fetch Upcoming Unpaid Bills
       const billsSnapshot = await db.collection(`users/${userDoc.id}/bills`)
         .where('isPaid', '==', false)
         .get();
@@ -176,6 +184,12 @@ export default async function handler(req, res) {
       const accountsSnapshot = await db.collection(`users/${userDoc.id}/accounts`).get();
       const accounts = accountsSnapshot.docs.map(d => d.data());
 
+      // Fetch Incomplete To-Do Tasks
+      const todosSnapshot = await db.collection(`users/${userDoc.id}/todos`)
+        .where('isCompleted', '==', false)
+        .get();
+      const incompleteTodoCount = todosSnapshot.size;
+
       // Fetch Recent Transactions
       const txSnapshot = await db.collection(`users/${userDoc.id}/transactions`)
         .orderBy('date', 'desc')
@@ -192,18 +206,29 @@ export default async function handler(req, res) {
         };
       });
 
-      // === 2. TRIGGER SWEEP A: OVERDUE & DUE TODAY BILLS (MULTI-BILL SUMMARY) ===
+      // Separate Checking/Cash vs Credit/Borrow/Goals
+      const liquidCashAccounts = accounts.filter(
+        (a) =>
+          !a.isGoal &&
+          (a.type === "Checking" || a.type === "Cash") &&
+          !/borrow|credit|loan|debt/i.test(a.name || '')
+      );
+      const liquidCash = liquidCashAccounts.reduce((sum, acc) => sum + (Number(acc.balance) || 0), 0);
+
+      const negativeCheckingAccounts = liquidCashAccounts.filter((a) => (Number(a.balance) || 0) < 0);
+
+      // === 2. ALERT #1: DUE NOW & OVERDUE BILLS (AM SWEEP TO PREVENT DUPLICATES) ===
       const urgentBills = unpaidBillsSorted.filter(
         (b) => b.isOverdue || (b.daysUntilDue !== null && b.daysUntilDue <= 0)
       );
       const hasUrgentBill = urgentBills.length > 0;
 
-      if (hasUrgentBill && !isBirthdayToday) {
+      if (isAM && prefs.bills && hasUrgentBill && !isBirthdayToday) {
         const leadBillName = urgentBills[0].name || 'A bill';
         const urgentBody =
           urgentBills.length === 1
-            ? `${leadBillName} (${urgentBills[0].formattedAmount}) requires immediate attention. Tap to review.`
-            : `${leadBillName} and ${urgentBills.length - 1} other bill${urgentBills.length - 1 === 1 ? '' : 's'} require immediate attention. Tap to review.`;
+            ? `${leadBillName} (${urgentBills[0].formattedAmount}) is due now or overdue. Tap to review.`
+            : `${leadBillName} and ${urgentBills.length - 1} other bill${urgentBills.length - 1 === 1 ? '' : 's'} are due now or overdue. Tap to review.`;
 
         pushPayloads.push({
           token: fcmToken,
@@ -219,8 +244,8 @@ export default async function handler(req, res) {
         });
       }
 
-      // === 2.5 TRIGGER SWEEP A.5: BILL REMINDERS ===
-      if (!isBirthdayToday) {
+      // === 3. ALERT #2: UPCOMING BILL REMINDERS (WHEN REMINDER TOGGLED ON, AM SWEEP) ===
+      if (isAM && prefs.bills && !isBirthdayToday) {
         for (const bill of unpaidBillsSorted) {
           if (bill.hasReminder && bill.daysUntilDue !== null && bill.daysUntilDue > 0 && bill.daysUntilDue <= bill.reminderDays) {
             const dayLabel = bill.daysUntilDue === 1 ? "tomorrow" : `in ${bill.daysUntilDue} days`;
@@ -240,9 +265,12 @@ export default async function handler(req, res) {
         }
       }
 
-      // === 3. TRIGGER SWEEP B: PAYDAY EVE REMINDER ===
+      // === 4. ALERT #3: PAYDAY NOTIFICATIONS (PAYDAY EVE + PAYDAY MORNING, AM SWEEP) ===
+      let isPaydayToday = false;
       let isPaydayTomorrow = false;
+      let todayPaydayExpected = null;
       let nextPaydayInfo = null;
+
       if (paydayConfig && !isEntrepreneurMode) {
         const upcomingPaydays = ["Payday 1", "Payday 2", "Payday 3", "Payday 4", "Payday 5"]
           .map((pdId) => {
@@ -250,6 +278,10 @@ export default async function handler(req, res) {
             if (!entry?.date) return null;
             const pMillis = parseLocalDateMillis(entry.date);
             if (pMillis === null) return null;
+            if (pMillis === todayMillis) {
+              isPaydayToday = true;
+              todayPaydayExpected = Number(entry.income) > 0 ? formatCurrency(entry.income) : null;
+            }
             if (pMillis === tomorrowMillis) {
               isPaydayTomorrow = true;
             }
@@ -270,31 +302,85 @@ export default async function handler(req, res) {
         }
       }
 
-      if (isPaydayTomorrow && !isBirthdayToday) {
+      if (isAM && prefs.paydayAndBalance && !isBirthdayToday) {
+        if (isPaydayToday) {
+          pushPayloads.push({
+            token: fcmToken,
+            notification: {
+              title: `💵 It's Payday!`,
+              body: todayPaydayExpected
+                ? `Your projected ${todayPaydayExpected} payday is scheduled for today. Tap to update your accounts.`
+                : `Your scheduled payday has arrived today. Tap to route your bills.`,
+            },
+            data: { 
+              route: "home",
+              url: "/?tab=home",
+              tag: `lp-payday-today-${clock.localDateStr}`
+            }
+          });
+        } else if (isPaydayTomorrow) {
+          pushPayloads.push({
+            token: fcmToken,
+            notification: {
+              title: `💰 Payday Eve`,
+              body: `Your projected income arrives tomorrow. Tap to plan your next moves.`,
+            },
+            data: { 
+              route: "home",
+              url: "/?tab=home",
+              tag: `lp-payday-eve-${clock.localDateStr}`
+            }
+          });
+        }
+      }
+
+      // === 5. ALERT #4: NEGATIVE ACCOUNT BALANCE ALERT (AM + NEW EVENING OVERDRAFT ONLY) ===
+      const negativeAccountFingerprint = negativeCheckingAccounts
+        .map((a) => `${a.name || 'Account'}:${Number(a.balance || 0).toFixed(2)}`)
+        .sort()
+        .join('|');
+      const alreadyAlertedThisNegativeState =
+        userData.lastNegativeAlertDate === clock.localDateStr &&
+        userData.lastNegativeAlertState === negativeAccountFingerprint;
+
+      if (prefs.paydayAndBalance && negativeCheckingAccounts.length > 0 && !alreadyAlertedThisNegativeState) {
+        const primaryNeg = negativeCheckingAccounts[0];
+        const negBody =
+          negativeCheckingAccounts.length === 1
+            ? `${primaryNeg.name || 'Checking'} is currently negative (${formatCurrency(primaryNeg.balance)}). Tap to review your accounts.`
+            : `${primaryNeg.name || 'Checking'} (${formatCurrency(primaryNeg.balance)}) and ${negativeCheckingAccounts.length - 1} other account${negativeCheckingAccounts.length - 1 === 1 ? '' : 's'} are negative. Tap to review.`;
+
         pushPayloads.push({
           token: fcmToken,
           notification: {
-            title: `💰 Payday Eve`,
-            body: `Your projected income arrives tomorrow. Tap to plan your next moves.`,
+            title: `⚠️ Negative Balance Alert`,
+            body: negBody,
           },
-          data: { 
-            route: "home",
-            url: "/?tab=home",
-            tag: `lp-payday-eve-${clock.localDateStr}`
+          data: {
+            route: "accounts",
+            url: "/?tab=accounts",
+            tag: `lp-negative-balance-${clock.localDateStr}-${period}`
           }
         });
       }
 
-      // === 3.5 TRIGGER SWEEP B.5: SMART CREDIT PROMO (EXCLUDING CREDIT/BORROW ACCOUNTS) ===
-      const isPromoDay = currentDateNumber === 1 || currentDateNumber === 15;
-      const liquidCashAccounts = accounts.filter(
-        (a) =>
-          !a.isGoal &&
-          (a.type === "Checking" || a.type === "Cash") &&
-          !/borrow|credit|loan|debt/i.test(a.name || '')
-      );
-      const liquidCash = liquidCashAccounts.reduce((sum, acc) => sum + (Number(acc.balance) || 0), 0);
+      // === 6. ALERT #5: PENDING TO-DO TASKS REMINDER (AM SWEEP) ===
+      if (isAM && prefs.briefingsAndTasks && incompleteTodoCount > 0 && !isBirthdayToday) {
+        pushPayloads.push({
+          token: fcmToken,
+          notification: {
+            title: `✅ To-Do Reminder`,
+            body: `You have ${incompleteTodoCount} task${incompleteTodoCount === 1 ? '' : 's'} to complete. Tap to open your To-Do list.`,
+          },
+          data: {
+            route: "todo",
+            url: "/?tab=todo",
+            tag: `lp-todo-reminder-${clock.localDateStr}`
+          }
+        });
+      }
 
+      // === 7. ALERT #6: SMART CREDIT 7-DAY PASS PROMO (1ST & 15TH AM SWEEP + DIRECT OFFER SHORTCUT) ===
       const currentMonthUnpaidTotal = unpaidBillsSorted
         .filter((b) => {
           if (b.isOverdue) return true;
@@ -310,8 +396,9 @@ export default async function handler(req, res) {
 
       const trueSafeToSpend = liquidCash - currentMonthUnpaidTotal;
       const isCashHealthy = trueSafeToSpend >= 100;
+      const isPromoDay = currentDateNumber === 1 || currentDateNumber === 15;
 
-      if (isPromoDay && !hasSmartCredit && !hasUrgentBill && isCashHealthy && !isBirthdayToday) {
+      if (isAM && prefs.offers && isPromoDay && !hasSmartCredit && !hasUrgentBill && isCashHealthy && !isBirthdayToday) {
         pushPayloads.push({
           token: fcmToken,
           notification: {
@@ -319,14 +406,15 @@ export default async function handler(req, res) {
             body: `Control your future credit score. Add an average of up to +34pts to your score in as little as 30 days.`,
           },
           data: { 
-            route: "smart-credit",
-            url: "/?tab=accounts",
+            route: "settings-offers",
+            openOffer: "smart-credit",
+            url: "/?offer=smart-credit",
             tag: `lp-smart-credit-promo-${clock.localDateStr}`
           }
         });
       }
 
-      // === 4. EXECUTE AI PIPELINE (ALIGNED WITH API/BRIEFING.JS) ===
+      // === 8. ALERT #7: AI MORNING BRIEFING & AI EVENING RECAP (+ BIRTHDAY CELEBRATIONS) ===
       const urgentSubscriptions = unpaidBillsSorted.filter(
         (b) => b.isRecurring && b.daysUntilDue !== null && b.daysUntilDue >= 0 && b.daysUntilDue <= 2
       );
@@ -455,7 +543,7 @@ EXACT VAULT SNAPSHOT:
         }
       }
 
-      // === 5. THE IRONCLAD FALLBACK ===
+      // Fallback Briefing
       if (!parsedBriefing || !parsedBriefing.title) {
         if (isBirthdayToday) {
           parsedBriefing = {
@@ -487,30 +575,44 @@ EXACT VAULT SNAPSHOT:
         }
       }
 
-      // === 6. PERSIST TO FIRESTORE ===
-      await db.collection('users').doc(userDoc.id).update({
+      // Persist Briefing & Negative Alert State to Firestore
+      const userUpdatePayload = {
         aiBriefingText: JSON.stringify(parsedBriefing),
-        lastBriefingTime: admin.firestore.FieldValue.serverTimestamp()
-      });
+        lastBriefingTime: admin.firestore.FieldValue.serverTimestamp(),
+      };
 
-      // === 7. DISPATCH DYNAMIC AI NOTIFICATION (AM ONLY) ===
-      if (isAM) {
+      if (negativeCheckingAccounts.length > 0) {
+        userUpdatePayload.lastNegativeAlertDate = clock.localDateStr;
+        userUpdatePayload.lastNegativeAlertState = negativeAccountFingerprint;
+      } else if (userData.lastNegativeAlertDate) {
+        userUpdatePayload.lastNegativeAlertDate = admin.firestore.FieldValue.delete();
+        userUpdatePayload.lastNegativeAlertState = admin.firestore.FieldValue.delete();
+      }
+
+      await db.collection('users').doc(userDoc.id).update(userUpdatePayload);
+
+      // Dispatch Both AM Morning Briefing & PM Evening Recap Pushes (when enabled)
+      if (prefs.briefingsAndTasks) {
+        const briefingPushTitle = isAM
+          ? `🤖 AI MORNING BRIEFING • ${parsedBriefing.title}`
+          : `🌙 AI EVENING RECAP • ${parsedBriefing.title}`;
+
         pushPayloads.push({
           token: fcmToken,
           notification: {
-            title: `🤖 AI MORNING BRIEFING • ${parsedBriefing.title}`,
+            title: briefingPushTitle,
             body: parsedBriefing.body,
           },
           data: {
             route: "notifications",
             url: "/?tab=notifications",
             triggerBirthdayConfetti: isBirthdayToday ? "true" : "false",
-            tag: `lp-ai-briefing-${clock.localDateStr}`
+            tag: `lp-ai-briefing-${clock.localDateStr}-${period}`
           }
         });
       }
 
-      // === 8. DISPATCH QUEUED NOTIFICATIONS & CLEAN UP EXPIRED TOKENS ===
+      // === 9. DISPATCH QUEUED NOTIFICATIONS & CLEAN UP EXPIRED TOKENS ===
       for (const payload of pushPayloads) {
         try {
           await messaging.send(payload);

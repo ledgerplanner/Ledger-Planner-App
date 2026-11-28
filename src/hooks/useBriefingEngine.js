@@ -24,6 +24,8 @@ export const useBriefingEngine = ({
     const currentAlerts = [];
     const today = new Date(); 
     today.setHours(0, 0, 0, 0);
+    const currentMonthIdx = today.getMonth();
+    const currentYearIdx = today.getFullYear();
 
     // #7. System Update
     if (needsRefresh) {
@@ -108,7 +110,7 @@ export const useBriefingEngine = ({
               type: 'warning', 
               icon: <ArrowDown size={20} className="text-orange-500" />,
               title: '💸 Payday Gap', 
-              message: `${pdId} is $${(pdTotal - pdIncome).toFixed(2)} short of covering your bills.`,
+              message: `${pdId} is $${(pdTotal - pdIncome).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} short of covering your bills.`,
               time: 'WARNING', 
               action: () => { setIsNotificationsOpen(false); changeTab("bills"); }
             });
@@ -117,17 +119,38 @@ export const useBriefingEngine = ({
       }
     });
 
-    // #12. Safe Spending Alert
-    const liquidCash = (accounts || []).filter(a => !a.isGoal && (a.type === "Checking" || a.type === "Cash")).reduce((sum, acc) => sum + (acc.balance || 0), 0);
-    const upcomingBills = (bills || []).filter(b => !b.isPaid && !b.isOverdue);
-    const upcomingBurn = upcomingBills.reduce((sum, b) => sum + (b.amount || 0), 0);
-    const safeToSpend = liquidCash - upcomingBurn;
+    // #12. Safe Spending Alert (Aligned with Dashboard current-month Safe to Spend math)
+    const liquidCash = (accounts || [])
+      .filter(
+        (a) =>
+          !a.isGoal &&
+          (a.type === "Checking" || a.type === "Cash") &&
+          !/borrow|credit|loan|debt/i.test(a.name || "")
+      )
+      .reduce((sum, acc) => sum + (Number(acc.balance) || 0), 0);
+
+    const currentMonthUnpaidBills = (dynamicBills || bills || []).filter((b) => {
+      if (b.isPaid) return false;
+      if (b.isOverdue) return true;
+      if (!b.rawDate) return false;
+      const parts = b.rawDate.split("-");
+      if (parts.length !== 3) return false;
+      return (
+        parseInt(parts[1], 10) - 1 === currentMonthIdx &&
+        parseInt(parts[0], 10) === currentYearIdx
+      );
+    });
+
+    const currentMonthBurn = currentMonthUnpaidBills.reduce((sum, b) => sum + (Number(b.amount) || 0), 0);
+    const safeToSpend = liquidCash - currentMonthBurn;
 
     if (safeToSpend < 100) {
       const isNegative = safeToSpend < 0;
-      const formattedAmount = isNegative 
-        ? `-$${Math.abs(safeToSpend).toFixed(2)}` 
-        : `$${safeToSpend.toFixed(2)}`;
+      const formattedNumber = Math.abs(safeToSpend).toLocaleString('en-US', {
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2,
+      });
+      const formattedAmount = isNegative ? `-$${formattedNumber}` : `$${formattedNumber}`;
 
       currentAlerts.push({
         id: `redline`, 
@@ -149,7 +172,7 @@ export const useBriefingEngine = ({
         type: 'success', 
         icon: <CheckCircle2 size={20} className="text-[#10B981]" />,
         title: '✅ Transfer Complete', 
-        message: `$${(latestTransfer.amount || 0).toFixed(2)} was successfully moved.`,
+        message: `$${(latestTransfer.amount || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} was successfully moved.`,
         time: latestTransfer.date?.split(',')[0] || "Recent",
         action: () => { setIsNotificationsOpen(false); changeTab("activity"); }
       });

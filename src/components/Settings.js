@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef } from "react";
 import { 
   X, User, CreditCard, RefreshCw, AlertCircle, Trash2, LogOut, 
   ChevronRight, Sparkles, Globe, Palette, Shield, Check, HelpCircle, Briefcase,
-  Download, FileText, ChevronLeft, TrendingUp, Compass, PlayCircle
+  Download, FileText, ChevronLeft, TrendingUp, Compass, PlayCircle, Bell
 } from "lucide-react";
 
 import { doc, getDoc, updateDoc, setDoc } from "firebase/firestore";
@@ -15,6 +15,7 @@ export default function Settings({
   isDarkMode,
   setIsDarkMode, 
   setIsSettingsOpen,
+  initialSettingsView = "main",
   handleRolloverMonth, 
   handleFactoryReset,
   resetConfirm,
@@ -43,8 +44,40 @@ export default function Settings({
   const [editBirthday, setEditBirthday] = useState(""); 
   
   const birthdayInputRef = useRef(null);
-  const [activeView, setActiveView] = useState("main"); 
+  const [activeView, setActiveView] = useState(initialSettingsView || "main"); 
   const [isCurrencyOpen, setIsCurrencyOpen] = useState(false);
+
+  // Push Notification Switches (All ON by default)
+  const [notificationPrefs, setNotificationPrefs] = useState(() => {
+    if (typeof window !== "undefined") {
+      try {
+        const saved = localStorage.getItem("lp_notification_prefs");
+        if (saved) {
+          const parsed = JSON.parse(saved);
+          return {
+            bills: parsed.bills !== false,
+            paydayAndBalance: parsed.paydayAndBalance !== false,
+            briefingsAndTasks: parsed.briefingsAndTasks !== false,
+            offers: parsed.offers !== false,
+          };
+        }
+      } catch (e) {
+        // Fallback to all enabled
+      }
+    }
+    return {
+      bills: true,
+      paydayAndBalance: true,
+      briefingsAndTasks: true,
+      offers: true,
+    };
+  });
+
+  useEffect(() => {
+    if (initialSettingsView) {
+      setActiveView(initialSettingsView);
+    }
+  }, [initialSettingsView]);
 
   const availableCurrencies = [
     { code: "USD ($)", symbol: "$", flagUrl: "https://flagcdn.com/w40/us.png" },
@@ -75,18 +108,61 @@ export default function Settings({
 
   useEffect(() => {
     if (!user || isDemoMode) return;
-    const fetchBirthday = async () => {
+    const fetchUserSettings = async () => {
       try {
         const docSnap = await getDoc(doc(db, "users", user.uid));
-        if (docSnap.exists() && docSnap.data().birthday) {
-          setEditBirthday(docSnap.data().birthday);
+        if (docSnap.exists()) {
+          const data = docSnap.data();
+          if (data.birthday) {
+            setEditBirthday(data.birthday);
+          }
+          if (data.notificationPreferences) {
+            const mergedPrefs = {
+              bills: data.notificationPreferences.bills !== false,
+              paydayAndBalance: data.notificationPreferences.paydayAndBalance !== false,
+              briefingsAndTasks: data.notificationPreferences.briefingsAndTasks !== false,
+              offers: data.notificationPreferences.offers !== false,
+            };
+            setNotificationPrefs(mergedPrefs);
+            if (typeof window !== "undefined") {
+              localStorage.setItem("lp_notification_prefs", JSON.stringify(mergedPrefs));
+            }
+          }
         }
       } catch (err) {
-        console.error("Failed to load user birthday:", err);
+        console.error("Failed to load user profile settings:", err);
       }
     };
-    fetchBirthday();
+    fetchUserSettings();
   }, [user, isDemoMode]);
+
+  const handleToggleNotificationPref = async (prefKey) => {
+    const updatedPrefs = {
+      ...notificationPrefs,
+      [prefKey]: !notificationPrefs[prefKey],
+    };
+    setNotificationPrefs(updatedPrefs);
+
+    if (typeof window !== "undefined") {
+      try {
+        localStorage.setItem("lp_notification_prefs", JSON.stringify(updatedPrefs));
+      } catch (e) {
+        // Ignore storage write errors
+      }
+    }
+
+    if (!isDemoMode && user) {
+      try {
+        await setDoc(
+          doc(db, "users", user.uid),
+          { notificationPreferences: updatedPrefs },
+          { merge: true }
+        );
+      } catch (err) {
+        console.error("Failed to sync notification preferences:", err);
+      }
+    }
+  };
 
   const handleUpdateBirthday = async (newDate) => {
     if (!newDate || !user) return;
@@ -103,7 +179,7 @@ export default function Settings({
     }
   };
 
-  // Update #1: Persist Income Structure selection to Firestore so it survives refreshes & syncs with background alerts
+  // Persist Income Structure selection to Firestore so it survives refreshes & syncs with background alerts
   const handleSelectIncomeStructure = async (targetEntrepreneurState) => {
     if (isEntrepreneurMode === targetEntrepreneurState) return;
     if (setIsEntrepreneurMode) setIsEntrepreneurMode(targetEntrepreneurState);
@@ -154,6 +230,29 @@ export default function Settings({
       <ChevronRight size={16} className={isDarkMode ? "text-slate-600" : "text-slate-300"} strokeWidth={2.5} />
     </button>
   );
+
+  const notificationToggleItems = [
+    {
+      key: "bills",
+      title: "Bills & Due Reminders",
+      subtitle: "Overdue, due today & scheduled bill reminders"
+    },
+    {
+      key: "paydayAndBalance",
+      title: "Payday & Negative Balance",
+      subtitle: "Payday eve, payday morning & low-balance alerts"
+    },
+    {
+      key: "briefingsAndTasks",
+      title: "AM/PM Briefings & Tasks",
+      subtitle: "Morning & evening recaps, birthdays & to-do reminders"
+    },
+    {
+      key: "offers",
+      title: "Credit & Partner Offers",
+      subtitle: "1st & 15th credit trial passes & member perks"
+    }
+  ];
 
   return (
     <div className="absolute inset-0 z-[120] flex items-end lg:items-center lg:justify-center">
@@ -238,7 +337,7 @@ export default function Settings({
               <DirectoryRow 
                 icon={Palette} 
                 title="Personalization & System" 
-                description="Theme Color, Currency, Income Structure" 
+                description="Theme Color, Currency, Income & Alerts" 
                 colorClass="text-orange-500" 
                 targetView="personalization" 
               />
@@ -481,6 +580,61 @@ export default function Settings({
                 </div>
               </div>
 
+              <div className={`border-t ${isDarkMode ? "border-[#FFFFFF]" : "border-slate-300"}`}></div>
+
+              {/* PUSH NOTIFICATION PREFERENCES (ALL 4 SWITCHES ON BY DEFAULT) */}
+              <div className={`p-4 rounded-2xl border transition-all ${isDarkMode ? "bg-slate-800/40 border-slate-700/50" : "bg-white border-slate-200 shadow-sm"}`}>
+                <label className={`block text-[10px] font-black uppercase tracking-widest mb-3 flex items-center gap-1.5 ${isDarkMode ? "text-slate-400" : "text-slate-500"}`}>
+                  🔔 PUSH NOTIFICATIONS
+                </label>
+                <div className="space-y-2.5">
+                  {notificationToggleItems.map((item) => {
+                    const isEnabled = notificationPrefs[item.key];
+                    return (
+                      <div
+                        key={item.key}
+                        onClick={() => handleToggleNotificationPref(item.key)}
+                        className={`w-full py-3 px-4 rounded-xl border flex items-center justify-between gap-3 cursor-pointer transition-colors ${
+                          isDarkMode
+                            ? "bg-[#0F172A] border-slate-700 hover:border-slate-600"
+                            : "bg-slate-50 border-slate-200 hover:border-slate-300"
+                        }`}
+                      >
+                        <div className="min-w-0 flex-1">
+                          <p className={`text-xs font-black tracking-tight ${isDarkMode ? "text-white" : "text-slate-900"}`}>
+                            {item.title}
+                          </p>
+                          <p className={`text-[10px] font-bold leading-snug mt-0.5 ${isDarkMode ? "text-slate-400" : "text-slate-500"}`}>
+                            {item.subtitle}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          role="switch"
+                          aria-checked={isEnabled}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleToggleNotificationPref(item.key);
+                          }}
+                          className={`w-11 h-6 rounded-full p-0.5 transition-colors duration-200 shrink-0 flex items-center ${
+                            isEnabled
+                              ? ""
+                              : isDarkMode ? "bg-slate-700" : "bg-slate-300"
+                          }`}
+                          style={{ backgroundColor: isEnabled ? signatureColor : undefined }}
+                        >
+                          <span
+                            className={`w-5 h-5 rounded-full bg-white shadow-sm transform transition-transform duration-200 ${
+                              isEnabled ? "translate-x-5" : "translate-x-0"
+                            }`}
+                          />
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
             </div>
           )}
 
@@ -554,7 +708,7 @@ export default function Settings({
                 <Shield size={16} strokeWidth={2.5} className="text-emerald-500" /> Security
               </h4>
 
-              {/* Update #3: Export both current year and previous year master ledgers */}
+              {/* Export both current year and previous year master ledgers */}
               <div className={`p-4 rounded-2xl border transition-all ${isDarkMode ? "bg-slate-800/40 border-slate-700/50" : "bg-white border-slate-200 shadow-sm"}`}>
                 <label className={`block text-[10px] font-black uppercase tracking-widest mb-3 flex items-center gap-1.5 ${isDarkMode ? "text-slate-400" : "text-slate-500"}`}>
                   📄 EXPORT MASTER LEDGER

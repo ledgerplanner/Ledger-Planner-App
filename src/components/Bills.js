@@ -97,7 +97,7 @@ export default function Bills({
     { name: "December", short: "Dec", idx: 11 }
   ];
 
-  // Update #3: Helper to compute actual amount paid on standard or installment bills
+  // Helper to compute actual amount paid on standard or installment bills
   const getActualPaidAmount = (b) => {
     if (b.isInstallment) {
       const paid = Number(b.paidAmount) || 0;
@@ -107,7 +107,7 @@ export default function Bills({
     return b.isPaid ? (Number(b.amount) || 0) : 0;
   };
 
-  // Update #4: Helper to project recurring due date strings into target month/year
+  // Helper to project recurring due date strings into target month/year
   const getProjectedDateLabel = (bill, targetMonthIdx, targetYear) => {
     if (!bill.rawDate) return bill.fullDate || "TBD";
     const parts = bill.rawDate.split("-");
@@ -196,8 +196,7 @@ export default function Bills({
 
       return false;
     }).map(b => {
-      // Map override: If we are projecting a future month, treat the contextual clone as UNPAID 
-      // so it properly calculates in the totalDue and shows securely in the list.
+      // Treat future projected clones as unpaid so they calculate in totalDue
       if (mIdx > currentMonthIndex) {
         return { ...b, isPaid: false };
       }
@@ -286,7 +285,6 @@ export default function Bills({
   const displayMonthLabel = currentMonthData.name.length <= 5 ? currentMonthData.name.toUpperCase() : currentMonthData.short.toUpperCase();
   
   const recurringPillText = `${displayMonthLabel}'S RECURRING`;
-  // Update #2: Annual Paid Pill Label matching annual gauge
   const paidPillText = `BILLS PAID IN ${currentYear}`;
   const dueThisMonthText = `DUE IN ${displayMonthLabel}`;
   const dueThisYearText = `DUE IN ${currentYear}`;
@@ -386,7 +384,7 @@ export default function Bills({
             </div>
           )}
 
-          {/* 6th Pill Addition: Active Installment Debt (Glides Right, Slate Gray) - Hidden if $0 */}
+          {/* Active Installment Debt (Glides Right, Slate Gray) - Hidden if $0 */}
           {activeInstallmentDebt > 0 && (
             <div 
               className={`w-full py-2.5 px-4 rounded-xl border flex items-center justify-between shadow-sm transform transition-all duration-[600ms] delay-[150ms] ${isMounted ? "translate-x-0 opacity-100" : "-translate-x-12 opacity-0"} ${isDarkMode ? 'bg-slate-500/10 border-slate-700/80 text-[#64748B]' : 'bg-slate-50 border-slate-200 text-[#64748B]'}`}
@@ -401,10 +399,10 @@ export default function Bills({
             </div>
           )}
 
-          {/* Pill 4: Due This Month (Glides Left, Signature Blue) */}
+          {/* Pill 4: Due This Month (Locked to Brand Blue #1877F2) */}
           <div 
-            className={`w-full py-2.5 px-4 rounded-xl border flex items-center justify-between shadow-sm transform transition-all duration-[600ms] delay-[100ms] ${isMounted ? "translate-x-0 opacity-100" : "translate-x-12 opacity-0"} ${isDarkMode ? 'bg-blue-500/10 border-blue-500/20' : 'bg-[#1877F2]/10 border-blue-200'}`}
-            style={{ color: signatureColor, transitionTimingFunction: 'cubic-bezier(0.16, 1, 0.3, 1)' }}
+            className={`w-full py-2.5 px-4 rounded-xl border flex items-center justify-between shadow-sm transform transition-all duration-[600ms] delay-[100ms] text-[#1877F2] ${isMounted ? "translate-x-0 opacity-100" : "translate-x-12 opacity-0"} ${isDarkMode ? 'bg-blue-500/10 border-blue-500/20' : 'bg-[#1877F2]/10 border-blue-200'}`}
+            style={{ transitionTimingFunction: 'cubic-bezier(0.16, 1, 0.3, 1)' }}
           >
             <span className="text-[10px] font-black uppercase tracking-widest">
               {dueThisMonthText}
@@ -414,10 +412,10 @@ export default function Bills({
             </span>
           </div>
 
-          {/* Pill 5: Annual Forecast (Glides Right, Signature Blue) */}
+          {/* Pill 5: Annual Forecast (Locked to Brand Blue #1877F2) */}
           <div 
-            className={`w-full py-2.5 px-4 rounded-xl border flex items-center justify-between shadow-sm transform transition-all duration-[600ms] delay-[0ms] ${isMounted ? "translate-x-0 opacity-100" : "-translate-x-12 opacity-0"} ${isDarkMode ? 'bg-blue-500/10 border-blue-500/20' : 'bg-[#1877F2]/10 border-blue-200'}`}
-            style={{ color: signatureColor, transitionTimingFunction: 'cubic-bezier(0.16, 1, 0.3, 1)' }}
+            className={`w-full py-2.5 px-4 rounded-xl border flex items-center justify-between shadow-sm transform transition-all duration-[600ms] delay-[0ms] text-[#1877F2] ${isMounted ? "translate-x-0 opacity-100" : "-translate-x-12 opacity-0"} ${isDarkMode ? 'bg-blue-500/10 border-blue-500/20' : 'bg-[#1877F2]/10 border-blue-200'}`}
+            style={{ transitionTimingFunction: 'cubic-bezier(0.16, 1, 0.3, 1)' }}
           >
             <span className="text-[10px] font-black uppercase tracking-widest">
               {dueThisYearText}
@@ -787,7 +785,6 @@ export default function Bills({
                           const displayStatusText = useRecurringLabel ? "RECURRING" : (isStrictlyOverdue ? "OVERDUE" : isDueToday ? "DUE NOW" : "DUE");
                           const statusColorClass = useRecurringLabel ? "text-slate-400 font-bold" : (isUrgent ? "text-red-500" : "text-slate-400");
                           const blockIconUrgentClass = useRecurringLabel ? (isDarkMode ? "bg-slate-900/50 border-slate-700" : "bg-slate-50 border-slate-200") : (isUrgent ? (isDarkMode ? "bg-red-900/20 border-red-900/50" : "bg-red-50 border-red-100") : (isDarkMode ? "bg-slate-900/50 border-slate-700" : "bg-slate-50 border-slate-200"));
-                          // Update #4: Project due date into the viewed future month
                           const displayedDueDate = useRecurringLabel ? getProjectedDateLabel(bill, m.idx, currentYear) : (bill.fullDate || "TBD");
                           
                           return (
@@ -944,7 +941,6 @@ export default function Bills({
                       const parts = bill.rawDate ? bill.rawDate.split("-") : [];
                       const billMonthIdx = parts.length === 3 ? parseInt(parts[1], 10) - 1 : currentMonthIndex;
                       const useRecurringLabel = bill.isRecurring && 12 > billMonthIdx;
-                      // Update #4: Project due date into next year if recurring
                       const displayedHorizonDate = useRecurringLabel ? getProjectedDateLabel(bill, billMonthIdx, currentYear + 1) : (bill.fullDate || "TBD");
                       
                       return (
@@ -1102,7 +1098,7 @@ export default function Bills({
                       </div>
                     </div>
 
-                    {/* LEVEL 3: Update #1 Single Confirmation Revert */}
+                    {/* LEVEL 3: Single Confirmation Revert */}
                     <div className="flex items-center justify-center w-full">
                       <button
                         onClick={(e) => { 

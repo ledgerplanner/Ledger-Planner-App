@@ -48,6 +48,8 @@ export default function CommandCenter({
     const currentAlerts = [];
     const today = new Date();
     today.setHours(0, 0, 0, 0);
+    const currentMonthIdx = today.getMonth();
+    const currentYearIdx = today.getFullYear();
 
     // System Update
     if (needsRefresh) {
@@ -116,13 +118,22 @@ export default function CommandCenter({
       }
     });
 
-    // Safe Spending Alert
+    // Safe Spending Alert (Aligned with Current-Month Unpaid Bills)
     const liquidCash = (accounts || [])
       .filter(a => !a.isGoal && (a.type === "Checking" || a.type === "Cash"))
       .reduce((sum, acc) => sum + (acc.balance || 0), 0);
-    const upcomingBills = (bills || []).filter(b => !b.isPaid && !b.isOverdue);
-    const upcomingBurn = upcomingBills.reduce((sum, b) => sum + (b.amount || 0), 0);
-    const safeToSpend = liquidCash - upcomingBurn;
+    const currentMonthUpcomingBills = (bills || []).filter(b => {
+      if (b.isPaid) return false;
+      if (b.isOverdue || b.payday === "Due Now") return true;
+      if (!b.rawDate) return false;
+      const parts = b.rawDate.split("-");
+      if (parts.length === 3) {
+        return (parseInt(parts[1], 10) - 1) === currentMonthIdx && parseInt(parts[0], 10) === currentYearIdx;
+      }
+      return false;
+    });
+    const currentMonthBurn = currentMonthUpcomingBills.reduce((sum, b) => sum + (b.amount || 0), 0);
+    const safeToSpend = liquidCash - currentMonthBurn;
 
     if (safeToSpend < 100) {
       const isNegative = safeToSpend < 0;
@@ -230,14 +241,14 @@ export default function CommandCenter({
         title: bill.name,
         message: `${currencySymbol}${(Number(bill.amount) || 0).toFixed(2)} due on ${bill.fullDate || bill.rawDate}`,
         time: timingText,
-        icon: <BellRing size={18} style={{ color: signatureColor }} />,
+        icon: <BellRing size={18} className="text-[#1877F2]" />,
         action: () => {
           setIsNotificationsOpen(false);
           if (changeTab) changeTab('bills');
         }
       };
     });
-  }, [dynamicBills, currencySymbol, setIsNotificationsOpen, changeTab, dismissedAlertKeys, signatureColor]);
+  }, [dynamicBills, currencySymbol, setIsNotificationsOpen, changeTab, dismissedAlertKeys]);
 
   const onDismissAI = () => {
     setIsAiBannerDismissed(true);
@@ -264,7 +275,7 @@ export default function CommandCenter({
           <button onClick={() => setIsNotificationsOpen(false)} className={closeButtonClass}><X size={18} /></button>
         </div>
         
-        <div className="p-6 overflow-y-auto space-y-4 flex-1 hide-scrollbar">
+        <div className="p-6 overflow-y-auto space-y-5 flex-1 hide-scrollbar">
           
           {birthdayStatus === "today" && (
             <div className="p-4 rounded-2xl shadow-lg relative overflow-hidden bg-gradient-to-r from-blue-500 via-orange-500 to-emerald-500">
@@ -310,97 +321,105 @@ export default function CommandCenter({
           )}
 
           {isLoadingBriefing && !isAiBannerDismissed && (
-            <div className={`relative p-5 rounded-[2rem] border overflow-hidden shadow-2xl transition-all duration-300 animate-pulse ${
-              isDarkMode 
-                ? "bg-gradient-to-br from-slate-900 to-[#0A0F1C] border-[#D4AF37]/30 shadow-[0_8px_30px_rgba(212,175,55,0.08)]" 
-                : "bg-gradient-to-br from-[#FFFAF0] to-white border-[#D4AF37]/40 shadow-[0_8px_30px_rgba(212,175,55,0.15)]"
-            }`}>
-              <div className="flex items-center gap-3 mb-4">
-                <div className="text-3xl leading-none select-none shrink-0 drop-shadow-sm">🤖</div>
-                <h4 className="font-black uppercase tracking-widest text-[11px] text-[#D4AF37]">
-                  {isAM ? "GENERATING AI MORNING BRIEFING..." : "COMPILING AI EVENING RECAP..."}
-                </h4>
-              </div>
-              <div className="space-y-3">
-                <div className="h-3 w-3/4 bg-slate-500/20 rounded"></div>
-                <div className="h-2 w-full bg-slate-500/10 rounded"></div>
-                <div className="h-2 w-5/6 bg-slate-500/10 rounded"></div>
+            <div className="relative">
+              <div className="absolute -inset-1.5 rounded-[2.2rem] bg-gradient-to-r from-[#D4AF37]/40 via-[#FBBF24]/50 to-[#D4AF37]/40 blur-lg opacity-80 pointer-events-none animate-pulse"></div>
+              <div className={`relative p-5 rounded-[2rem] border-2 overflow-hidden transition-all duration-300 animate-pulse ${
+                isDarkMode 
+                  ? "bg-gradient-to-br from-slate-900 to-[#0A0F1C] border-[#D4AF37]/60 shadow-[0_0_28px_rgba(212,175,55,0.35)]" 
+                  : "bg-gradient-to-br from-[#FFFAF0] to-white border-[#D4AF37]/70 shadow-[0_0_28px_rgba(212,175,55,0.38)]"
+              }`}>
+                <div className="flex items-center gap-3 mb-4">
+                  <div className="text-3xl leading-none select-none shrink-0 drop-shadow-sm">🤖</div>
+                  <h4 className="font-black uppercase tracking-widest text-[11px] text-[#D4AF37]">
+                    {isAM ? "GENERATING AI MORNING BRIEFING..." : "COMPILING AI EVENING RECAP..."}
+                  </h4>
+                </div>
+                <div className="space-y-3">
+                  <div className="h-3 w-3/4 bg-slate-500/20 rounded"></div>
+                  <div className="h-2 w-full bg-slate-500/10 rounded"></div>
+                  <div className="h-2 w-5/6 bg-slate-500/10 rounded"></div>
+                </div>
               </div>
             </div>
           )}
 
           {!isLoadingBriefing && aiData && !isAiBannerDismissed && (
-            <div className={`relative p-5 rounded-[2rem] border overflow-hidden shadow-2xl transition-all duration-300 ${
-              isDarkMode 
-                ? "bg-gradient-to-br from-slate-900 to-[#0A0F1C] border-[#D4AF37]/30 shadow-[0_8px_30px_rgba(212,175,55,0.08)]" 
-                : "bg-gradient-to-br from-[#FFFAF0] to-white border-[#D4AF37]/40 shadow-[0_8px_30px_rgba(212,175,55,0.15)]"
-            }`}>
-              <div className="absolute top-[-20%] right-[-10%] w-40 h-40 blur-3xl rounded-full pointer-events-none bg-[#D4AF37]/20"></div>
+            <div className="relative">
+              {/* External Golden Halo Outside the Card */}
+              <div className="absolute -inset-1.5 rounded-[2.25rem] bg-gradient-to-r from-[#D4AF37]/45 via-[#FBBF24]/60 to-[#D4AF37]/45 blur-lg opacity-85 pointer-events-none"></div>
               
-              <div className="flex items-start gap-3 mb-3 relative z-10">
-                <div className="text-3xl leading-none select-none shrink-0 drop-shadow-sm">
-                  🤖
-                </div>
-                <div className="flex-1 min-w-0">
-                  <div className="flex justify-between items-center gap-1">
-                    <h4 className="font-black uppercase tracking-widest text-[10px] truncate text-[#D4AF37]">
-                      {isAM ? "AI MORNING BRIEFING" : "AI EVENING RECAP"}
-                    </h4>
-                    <div className="flex items-center gap-1 shrink-0">
-                      {typeof refreshBriefing === 'function' && (
-                        <button
-                          onClick={refreshBriefing}
-                          title="Refresh Insight"
+              <div className={`relative p-5 rounded-[2rem] border-2 overflow-hidden transition-all duration-300 ${
+                isDarkMode 
+                  ? "bg-gradient-to-br from-slate-900 to-[#0A0F1C] border-[#D4AF37]/70 shadow-[0_0_32px_rgba(212,175,55,0.42),0_0_12px_rgba(251,191,36,0.28)]" 
+                  : "bg-gradient-to-br from-[#FFFAF0] to-white border-[#D4AF37]/80 shadow-[0_0_32px_rgba(212,175,55,0.45),0_0_12px_rgba(251,191,36,0.30)]"
+              }`}>
+                <div className="absolute top-[-20%] right-[-10%] w-40 h-40 blur-3xl rounded-full pointer-events-none bg-[#D4AF37]/25"></div>
+                
+                <div className="flex items-start gap-3 mb-3 relative z-10">
+                  <div className="text-3xl leading-none select-none shrink-0 drop-shadow-sm">
+                    🤖
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <div className="flex justify-between items-center gap-1">
+                      <h4 className="font-black uppercase tracking-widest text-[10px] truncate text-[#D4AF37]">
+                        {isAM ? "AI MORNING BRIEFING" : "AI EVENING RECAP"}
+                      </h4>
+                      <div className="flex items-center gap-1 shrink-0">
+                        {typeof refreshBriefing === 'function' && (
+                          <button
+                            onClick={refreshBriefing}
+                            title="Refresh Insight"
+                            className={`p-1 rounded-full transition-colors ${
+                              isDarkMode
+                                ? "text-slate-400 hover:text-white hover:bg-slate-800"
+                                : "text-slate-400 hover:text-slate-900 hover:bg-slate-100"
+                            }`}
+                          >
+                            <RefreshCw size={12} strokeWidth={2.5} />
+                          </button>
+                        )}
+                        <button 
+                          onClick={onDismissAI}
+                          title="Dismiss Briefing"
                           className={`p-1 rounded-full transition-colors ${
-                            isDarkMode
-                              ? "text-slate-400 hover:text-white hover:bg-slate-800"
+                            isDarkMode 
+                              ? "text-slate-400 hover:text-white hover:bg-slate-800" 
                               : "text-slate-400 hover:text-slate-900 hover:bg-slate-100"
                           }`}
                         >
-                          <RefreshCw size={12} strokeWidth={2.5} />
+                          <X size={13} strokeWidth={3} />
                         </button>
-                      )}
-                      <button 
-                        onClick={onDismissAI}
-                        title="Dismiss Briefing"
-                        className={`p-1 rounded-full transition-colors ${
-                          isDarkMode 
-                            ? "text-slate-400 hover:text-white hover:bg-slate-800" 
-                            : "text-slate-400 hover:text-slate-900 hover:bg-slate-100"
-                        }`}
-                      >
-                        <X size={13} strokeWidth={3} />
-                      </button>
+                      </div>
                     </div>
+                    <h4 className={`text-sm font-black tracking-tight mt-0.5 leading-snug ${isDarkMode ? "text-white" : "text-slate-900"}`}>
+                      {aiData.title}
+                    </h4>
                   </div>
-                  <h4 className={`text-sm font-black tracking-tight mt-0.5 leading-snug ${isDarkMode ? "text-white" : "text-slate-900"}`}>
-                    {aiData.title}
-                  </h4>
                 </div>
-              </div>
-              
-              <div className="relative z-10 space-y-3">
-                <p className={`text-[11px] font-bold leading-relaxed ${isDarkMode ? "text-slate-300" : "text-slate-700"}`}>
-                  {aiData.summary || aiData.body}
-                </p>
+                
+                <div className="relative z-10 space-y-3">
+                  <p className={`text-[11px] font-bold leading-relaxed ${isDarkMode ? "text-slate-300" : "text-slate-700"}`}>
+                    {aiData.summary || aiData.body}
+                  </p>
 
-                {aiData.nextMove && (
-                  <div className={`p-3 rounded-2xl border flex items-start gap-2.5 ${
-                    isDarkMode
-                      ? "bg-slate-800/70 border-slate-700/80 text-slate-200"
-                      : "bg-slate-50 border-slate-200/80 text-slate-800"
-                  }`}>
-                    <Sparkles size={14} className="shrink-0 mt-0.5 text-[#10B981]" strokeWidth={2.5} />
-                    <div className="min-w-0 flex-1">
-                      <span className="block text-[9px] font-black uppercase tracking-widest mb-0.5 text-[#10B981]">
-                        Next Best Move
-                      </span>
-                      <p className="text-[11px] font-bold leading-snug">
-                        {aiData.nextMove}
-                      </p>
+                  {aiData.nextMove && (
+                    <div className={`p-3 rounded-2xl border flex items-start gap-2.5 ${
+                      isDarkMode
+                        ? "bg-slate-800/70 border-slate-700/80 text-slate-200"
+                        : "bg-slate-50 border-slate-200/80 text-slate-800"
+                    }`}>
+                      <Sparkles size={14} className="shrink-0 mt-0.5 text-[#10B981]" strokeWidth={2.5} />
+                      <div className="min-w-0 flex-1">
+                        <span className="block text-[9px] font-black uppercase tracking-widest mb-0.5 text-[#10B981]">
+                          Next Best Move
+                        </span>
+                        <p className="text-[11px] font-bold leading-snug">
+                          {aiData.nextMove}
+                        </p>
+                      </div>
                     </div>
-                  </div>
-                )}
+                  )}
+                </div>
               </div>
             </div>
           )}

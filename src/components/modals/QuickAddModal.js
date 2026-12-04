@@ -216,7 +216,7 @@ export default function QuickAddModal({ onClose, triggerHaptic, triggerVictory, 
         triggerToast({
           title: "Bill Added",
           subtitle: `${cleanBillName} (${formatToastAmount(amountToProcess)}) • ${assignedPayday}`,
-          accentColor: signatureColor
+          accentColor: "#1877F2"
         });
       }
       closeQab();
@@ -270,9 +270,11 @@ export default function QuickAddModal({ onClose, triggerHaptic, triggerVictory, 
     }
   };
 
+  // === STRICT TRI-COLOR PILLAR LOCK (Blue = Bills, Orange = Expenses, Green = Income) ===
   const qabActiveText = drawerTab === "bills" ? "text-[#1877F2]" : drawerTab === "income" ? "text-[#10B981]" : "text-[#F97316]";
   const qabActiveBg = drawerTab === "bills" ? "bg-[#1877F2]" : drawerTab === "income" ? "bg-[#10B981]" : "bg-[#F97316]";
   const qabActiveShadow = drawerTab === "bills" ? "shadow-[0_8px_16px_rgba(24,119,242,0.3)]" : drawerTab === "income" ? "shadow-[0_8px_16px_rgba(16,185,129,0.3)]" : "shadow-[0_8px_16px_rgba(249,115,22,0.3)]";
+  const qabActiveHex = drawerTab === "bills" ? "#1877F2" : drawerTab === "income" ? "#10B981" : "#F97316";
   const qabActiveLabel = drawerTab === "bills" ? "New Bill" : drawerTab === "income" ? "Add Income" : "New Expense";
   const qabParsedInput = parseFloat(String(inputValue).replace(/\s+/g, ""));
   const isQabAmountValid = !isNaN(qabParsedInput) && (drawerTab === "bills" ? qabParsedInput >= 0 : qabParsedInput > 0);
@@ -323,17 +325,16 @@ export default function QuickAddModal({ onClose, triggerHaptic, triggerVictory, 
           {qabStep === 1 ? (
             <div className="p-4 flex flex-col space-y-2 h-auto">
               <div className={`flex p-1 rounded-xl ${isDarkMode ? "bg-slate-800" : "bg-slate-100"}`}>
-                <button onClick={() => { triggerHaptic(20); setDrawerTab("bills"); setInputValue("0"); }} className={`flex-1 py-2 text-[10px] font-black uppercase tracking-widest rounded-lg transition-all ${drawerTab === "bills" ? "text-white shadow-sm" : isDarkMode ? "text-slate-400 hover:text-slate-300" : "text-slate-500 hover:text-slate-700"}`} style={{ backgroundColor: drawerTab === "bills" ? signatureColor : undefined }}>Bill</button>
+                <button onClick={() => { triggerHaptic(20); setDrawerTab("bills"); setInputValue("0"); }} className={`flex-1 py-2 text-[10px] font-black uppercase tracking-widest rounded-lg transition-all ${drawerTab === "bills" ? "bg-[#1877F2] text-white shadow-sm" : isDarkMode ? "text-slate-400 hover:text-slate-300" : "text-slate-500 hover:text-slate-700"}`}>Bill</button>
                 <button onClick={() => { triggerHaptic(20); setDrawerTab("transactions"); setInputValue("0"); }} className={`flex-1 py-2 text-[10px] font-black uppercase tracking-widest rounded-lg transition-all ${drawerTab === "transactions" ? "bg-[#F97316] text-white shadow-sm" : isDarkMode ? "text-slate-400 hover:text-slate-300" : "text-slate-500 hover:text-slate-700"}`}>Expense</button>
                 <button onClick={() => { triggerHaptic(20); setDrawerTab("income"); setInputValue("0"); }} className={`flex-1 py-2 text-[10px] font-black uppercase tracking-widest rounded-lg transition-all ${drawerTab === "income" ? "bg-[#10B981] text-white shadow-sm" : isDarkMode ? "text-slate-400 hover:text-slate-300" : "text-slate-500 hover:text-slate-700"}`}>Income</button>
               </div>
               
               <div className="text-center relative flex justify-center items-center py-2">
-                <span className={`text-5xl font-black tracking-tighter ${drawerTab === "bills" ? "" : qabActiveText}`} style={{ color: drawerTab === "bills" ? signatureColor : undefined }}>{currencySymbol}{inputValue}</span>
+                <span className={`text-5xl font-black tracking-tighter ${qabActiveText}`}>{currencySymbol}{inputValue}</span>
                 <button 
                   onPointerDown={(e) => { e.preventDefault(); triggerHaptic(15); setInputValue(inputValue.slice(0, -1) || "0"); }} 
-                  className={`absolute right-4 p-2 text-xl active:scale-90 transition-transform opacity-70 hover:opacity-100 ${drawerTab !== "bills" ? qabActiveText : ""}`} 
-                  style={{ color: drawerTab === "bills" ? signatureColor : undefined }}
+                  className={`absolute right-4 p-2 text-xl active:scale-90 transition-transform opacity-70 hover:opacity-100 ${qabActiveText}`}
                 >
                   ⌫
                 </button>
@@ -351,7 +352,7 @@ export default function QuickAddModal({ onClose, triggerHaptic, triggerVictory, 
                 ))}
               </div>
               
-              <button onClick={() => { triggerHaptic(20); setInputValue(parseFloat(String(inputValue).replace(/\s+/g, "")).toFixed(2)); setQabStep(2); }} disabled={!isQabAmountValid} className={`w-full h-14 shrink-0 rounded-xl font-black text-xs uppercase tracking-widest text-white transition-all flex items-center justify-center gap-2 ${!isQabAmountValid ? "bg-slate-300 opacity-50 cursor-not-allowed shadow-none" : `active:scale-95 ${drawerTab === "bills" ? "" : qabActiveBg} ${qabActiveShadow} hover:-translate-y-0.5`}`} style={{ backgroundColor: (isQabAmountValid && drawerTab === "bills") ? signatureColor : undefined }}>Next Step <ArrowRight size={18} /></button>
+              <button onClick={() => { triggerHaptic(20); setInputValue(parseFloat(String(inputValue).replace(/\s+/g, "")).toFixed(2)); setQabStep(2); }} disabled={!isQabAmountValid} className={`w-full h-14 shrink-0 rounded-xl font-black text-xs uppercase tracking-widest text-white transition-all flex items-center justify-center gap-2 ${!isQabAmountValid ? "bg-slate-300 opacity-50 cursor-not-allowed shadow-none" : `active:scale-95 ${qabActiveBg} ${qabActiveShadow} hover:-translate-y-0.5`}`}>Next Step <ArrowRight size={18} /></button>
             </div>
           ) : (
             <div className="p-5 space-y-3 h-auto">
@@ -392,7 +393,6 @@ export default function QuickAddModal({ onClose, triggerHaptic, triggerVictory, 
                   <div className="flex gap-2 overflow-x-auto hide-scrollbar pb-1">
                     {currentRecentCategories.map(cat => {
                       const isSelected = entryCategory === cat;
-                      const tabColorHex = drawerTab === "bills" ? signatureColor : drawerTab === "income" ? "#10B981" : "#F97316";
                       const tabShadowClass = drawerTab === "bills" ? "shadow-[0_0_12px_rgba(24,119,242,0.45)]" : drawerTab === "income" ? "shadow-[0_0_12px_rgba(16,185,129,0.45)]" : "shadow-[0_0_12px_rgba(249,115,22,0.45)]";
 
                       return (
@@ -400,7 +400,7 @@ export default function QuickAddModal({ onClose, triggerHaptic, triggerVictory, 
                           key={cat} 
                           onClick={() => setEntryCategory(cat)} 
                           className={`px-4 py-2 shrink-0 rounded-xl text-[10px] font-black uppercase tracking-wider border transition-all ${isSelected ? `text-white border-transparent ${tabShadowClass}` : isDarkMode ? "bg-slate-800 border-slate-700 text-slate-300" : "bg-slate-50 border-slate-200 text-slate-700"}`} 
-                          style={{ backgroundColor: isSelected ? tabColorHex : undefined }}
+                          style={{ backgroundColor: isSelected ? qabActiveHex : undefined }}
                         >
                           {cat}
                         </button>
@@ -429,7 +429,7 @@ export default function QuickAddModal({ onClose, triggerHaptic, triggerVictory, 
                       }}
                     >
                       <span className={`font-bold text-base pointer-events-none ${!entryDate ? "opacity-0" : isDarkMode ? "text-white" : "text-slate-900"}`}>{entryDate ? formatDisplayDate(entryDate) : "mm/dd/yyyy"}</span>
-                      <CalendarIcon size={18} className="shrink-0 pointer-events-none" style={{ color: signatureColor }} />
+                      <CalendarIcon size={18} className="shrink-0 pointer-events-none text-[#1877F2]" />
                       <input type="date" ref={dateInputRef} value={entryDate} onChange={(e) => setEntryDate(e.target.value)} className="absolute inset-0 w-full h-full opacity-0 pointer-events-none" />
                     </div>
                   </div>
@@ -440,10 +440,10 @@ export default function QuickAddModal({ onClose, triggerHaptic, triggerVictory, 
                     <div className="flex flex-col gap-2">
                       <div className="flex items-center justify-between">
                         <div className="flex items-center gap-1.5">
-                          <BellRing size={13} style={{ color: signatureColor }} />
+                          <BellRing size={13} className="text-[#1877F2]" />
                           <span className="text-[11px] font-bold uppercase tracking-widest text-slate-500">Bill Reminder</span>
                         </div>
-                        <button onClick={() => { triggerHaptic(20); setEntryHasReminder(!entryHasReminder); }} className="w-12 h-6 rounded-full transition-colors relative bg-slate-300 dark:bg-slate-700" style={{ backgroundColor: entryHasReminder ? signatureColor : undefined }}>
+                        <button onClick={() => { triggerHaptic(20); setEntryHasReminder(!entryHasReminder); }} className={`w-12 h-6 rounded-full transition-colors relative ${entryHasReminder ? "bg-[#1877F2]" : "bg-slate-300 dark:bg-slate-700"}`}>
                           <div className={`w-4 h-4 bg-white rounded-full absolute top-1 transition-transform ${entryHasReminder ? "translate-x-7" : "translate-x-1"}`}></div>
                         </button>
                       </div>
@@ -470,14 +470,14 @@ export default function QuickAddModal({ onClose, triggerHaptic, triggerVictory, 
 
                     <div className="flex items-center justify-between">
                       <span className="text-[11px] font-bold uppercase tracking-widest text-slate-500">Recurring Bill</span>
-                      <button onClick={() => { triggerHaptic(20); setEntryIsRecurring(!entryIsRecurring); }} className="w-12 h-6 rounded-full transition-colors relative bg-slate-300 dark:bg-slate-700" style={{ backgroundColor: entryIsRecurring ? signatureColor : undefined }}>
+                      <button onClick={() => { triggerHaptic(20); setEntryIsRecurring(!entryIsRecurring); }} className={`w-12 h-6 rounded-full transition-colors relative ${entryIsRecurring ? "bg-[#1877F2]" : "bg-slate-300 dark:bg-slate-700"}`}>
                         <div className={`w-4 h-4 bg-white rounded-full absolute top-1 transition-transform ${entryIsRecurring ? "translate-x-7" : "translate-x-1"}`}></div>
                       </button>
                     </div>
 
                     <div className="flex items-center justify-between">
                       <span className="text-[11px] font-bold uppercase tracking-widest text-slate-500">Installment Plan</span>
-                      <button onClick={() => { triggerHaptic(20); setEntryIsInstallment(!entryIsInstallment); }} className="w-12 h-6 rounded-full transition-colors relative bg-slate-300 dark:bg-slate-700" style={{ backgroundColor: entryIsInstallment ? signatureColor : undefined }}>
+                      <button onClick={() => { triggerHaptic(20); setEntryIsInstallment(!entryIsInstallment); }} className={`w-12 h-6 rounded-full transition-colors relative ${entryIsInstallment ? "bg-[#1877F2]" : "bg-slate-300 dark:bg-slate-700"}`}>
                         <div className={`w-4 h-4 bg-white rounded-full absolute top-1 transition-transform ${entryIsInstallment ? "translate-x-7" : "translate-x-1"}`}></div>
                       </button>
                     </div>
@@ -529,7 +529,7 @@ export default function QuickAddModal({ onClose, triggerHaptic, triggerVictory, 
                 </div>
               )}
 
-              <button onClick={handleConfirmAction} disabled={!canSubmitQab} className={`w-full mt-3 h-14 shrink-0 rounded-2xl font-black text-xs uppercase tracking-widest text-white transition-all flex items-center justify-center gap-2 ${!canSubmitQab ? "bg-slate-300 text-slate-500 cursor-not-allowed opacity-60 shadow-none" : `active:scale-95 ${drawerTab === "bills" ? "" : qabActiveBg} ${qabActiveShadow} hover:-translate-y-0.5`}`} style={{ backgroundColor: (canSubmitQab && drawerTab === "bills") ? signatureColor : undefined }}>Confirm & Save <CheckCircle2 size={18} /></button>
+              <button onClick={handleConfirmAction} disabled={!canSubmitQab} className={`w-full mt-3 h-14 shrink-0 rounded-2xl font-black text-xs uppercase tracking-widest text-white transition-all flex items-center justify-center gap-2 ${!canSubmitQab ? "bg-slate-300 text-slate-500 cursor-not-allowed opacity-60 shadow-none" : `active:scale-95 ${qabActiveBg} ${qabActiveShadow} hover:-translate-y-0.5`}`}>Confirm & Save <CheckCircle2 size={18} /></button>
             </div>
           )}
         </div>
@@ -595,7 +595,7 @@ export default function QuickAddModal({ onClose, triggerHaptic, triggerVictory, 
                                 setCustomCategoryInput("");
                               }}
                               className="text-[9px] font-black text-white px-2 py-0.5 rounded transition-all active:scale-95 shadow-sm"
-                              style={{ backgroundColor: signatureColor }}
+                              style={{ backgroundColor: qabActiveHex }}
                             >
                               SAVE
                             </button>
@@ -604,8 +604,8 @@ export default function QuickAddModal({ onClose, triggerHaptic, triggerVictory, 
                         ) : (
                           <button 
                             onClick={() => setCustomCategoryInput(`[ADD]${group.group}:`)}
-                            className="text-[8px] font-black uppercase tracking-widest px-2 py-0.5 rounded border border-blue-500/20 bg-blue-500/5 transition-colors"
-                            style={{ color: signatureColor, borderColor: `${signatureColor}40` }}
+                            className="text-[8px] font-black uppercase tracking-widest px-2 py-0.5 rounded border transition-colors"
+                            style={{ color: qabActiveHex, borderColor: `${qabActiveHex}40`, backgroundColor: `${qabActiveHex}0D` }}
                           >
                             [ + New Category ]
                           </button>
@@ -613,7 +613,7 @@ export default function QuickAddModal({ onClose, triggerHaptic, triggerVictory, 
                       </div>
                       <div className="grid grid-cols-1 gap-1.5">
                         {group.items.map(item => (
-                          <button key={item} onClick={() => { triggerHaptic(20); setEntryCategory(item); setIsCategorySelectorOpen(false); setCategorySearchQuery(""); }} className={`w-full p-3.5 text-left rounded-xl text-sm font-bold border transition-all active:scale-[0.99] flex items-center justify-between ${entryCategory === item ? 'text-white border-transparent shadow-sm' : isDarkMode ? "bg-slate-800 border-slate-700/60 text-slate-300 hover:bg-slate-700/80" : "bg-slate-50 border-slate-200/60 text-slate-700 hover:bg-slate-100/80"}`} style={{ backgroundColor: (entryCategory === item && drawerTab === "bills") ? signatureColor : undefined }}>
+                          <button key={item} onClick={() => { triggerHaptic(20); setEntryCategory(item); setIsCategorySelectorOpen(false); setCategorySearchQuery(""); }} className={`w-full p-3.5 text-left rounded-xl text-sm font-bold border transition-all active:scale-[0.99] flex items-center justify-between ${entryCategory === item ? 'text-white border-transparent shadow-sm' : isDarkMode ? "bg-slate-800 border-slate-700/60 text-slate-300 hover:bg-slate-700/80" : "bg-slate-50 border-slate-200/60 text-slate-700 hover:bg-slate-100/80"}`} style={{ backgroundColor: entryCategory === item ? qabActiveHex : undefined }}>
                             <span>{item}</span>
                             {entryCategory === item && <CheckCircle2 size={14} className="text-white shrink-0" />}
                           </button>
@@ -635,7 +635,7 @@ export default function QuickAddModal({ onClose, triggerHaptic, triggerVictory, 
             <div className={`flex-1 overflow-y-auto hide-scrollbar p-4 ${isDemoMode ? "pb-[140px] lg:pb-6" : "pb-20 lg:pb-6"}`}>
               <div className="grid grid-cols-6 lg:grid-cols-8 gap-3">
                 {categoryEmojis.map(emoji => (
-                  <button key={emoji} onClick={() => { triggerHaptic(15); setEntryIcon(emoji); setIsIconSelectorOpen(false); }} className={`w-12 h-12 flex items-center justify-center rounded-xl text-2xl border transition-all active:scale-90 ${entryIcon === emoji ? 'border-transparent shadow-md text-white' : isDarkMode ? "bg-slate-800 border-slate-700 hover:bg-slate-700" : "bg-slate-50 border-slate-200 hover:bg-slate-100"}`} style={{ backgroundColor: (entryIcon === emoji && drawerTab === "bills") ? signatureColor : undefined }}>{emoji}</button>
+                  <button key={emoji} onClick={() => { triggerHaptic(15); setEntryIcon(emoji); setIsIconSelectorOpen(false); }} className={`w-12 h-12 flex items-center justify-center rounded-xl text-2xl border transition-all active:scale-90 ${entryIcon === emoji ? 'border-transparent shadow-md text-white' : isDarkMode ? "bg-slate-800 border-slate-700 hover:bg-slate-700" : "bg-slate-50 border-slate-200 hover:bg-slate-100"}`} style={{ backgroundColor: entryIcon === emoji ? qabActiveHex : undefined }}>{emoji}</button>
                 ))}
               </div>
             </div>

@@ -4,7 +4,7 @@ import { collection, addDoc, updateDoc, doc, serverTimestamp } from 'firebase/fi
 import { db } from '../../firebase';
 import { useLedger } from '../../context/LedgerContext';
 
-export default function QuickAddModal({ onClose, triggerHaptic, triggerVictory }) {
+export default function QuickAddModal({ onClose, triggerHaptic, triggerVictory, triggerToast }) {
   const {
     user, isDemoMode, isDarkMode, signatureColor, currencySymbol = "$",
     accounts, setAccounts, bills, setBills, transactions, setTransactions,
@@ -78,6 +78,11 @@ export default function QuickAddModal({ onClose, triggerHaptic, triggerVictory }
     const parts = dString.split('-');
     if (parts.length === 3) return `${parts[1]}/${parts[2]}/${parts[0]}`;
     return dString;
+  };
+
+  const formatToastAmount = (val) => {
+    const num = Number(val) || 0;
+    return `${currencySymbol}${num.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
   };
 
   const calculatePaydayGroup = (dateString) => {
@@ -177,16 +182,18 @@ export default function QuickAddModal({ onClose, triggerHaptic, triggerVictory }
               displayDate = dateObj.toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
           }
       }
+      const assignedPayday = calculatePaydayGroup(entryDate);
+      const cleanBillName = entryName.trim() || "New Bill";
       const newBillNode = {
         id: `b_master_${Date.now()}`,
-        name: entryName.trim() || "New Bill",
+        name: cleanBillName,
         icon: entryIcon || "🧾",
         category: entryCategory || "Other",
         amount: amountToProcess,
         date: sortableDay,
         fullDate: displayDate,
         rawDate: entryDate,
-        payday: calculatePaydayGroup(entryDate),
+        payday: assignedPayday,
         isPaid: false,
         isOverdue: false,
         hasReminder: entryHasReminder,
@@ -204,7 +211,14 @@ export default function QuickAddModal({ onClose, triggerHaptic, triggerVictory }
       } else {
         addDoc(collection(db, "users", user.uid, "bills"), newBillNode).catch(e => console.log("Offline pipeline sync queued"));
       }
-      triggerHaptic(50); 
+      triggerHaptic(50);
+      if (triggerToast) {
+        triggerToast({
+          title: "Bill Added",
+          subtitle: `${cleanBillName} (${formatToastAmount(amountToProcess)}) • ${assignedPayday}`,
+          accentColor: signatureColor
+        });
+      }
       closeQab();
     } else if (drawerTab === "income" || drawerTab === "transactions") {
       const targetAcc = accounts.find(a => a.id === entryAccount) || accounts[0];
@@ -215,10 +229,11 @@ export default function QuickAddModal({ onClose, triggerHaptic, triggerVictory }
         const newAccBalance = oldAccBalance + netDelta;
         
         const isGoalCompleted = isIncome && targetAcc.isGoal && oldAccBalance < (targetAcc.targetAmount || 0) && newAccBalance >= (targetAcc.targetAmount || 0);
+        const cleanEntryName = entryName.trim() || (isIncome ? "Income" : "Expense");
 
         const newTxNode = {
           id: `tx_master_${Date.now()}`,
-          name: entryName.trim() || (isIncome ? "Income" : "Expense"),
+          name: cleanEntryName,
           icon: isIncome ? "💵" : entryIcon,
           category: entryCategory || "Other",
           amount: amountToProcess,
@@ -241,6 +256,14 @@ export default function QuickAddModal({ onClose, triggerHaptic, triggerVictory }
           triggerVictory(); 
         } else { 
           triggerHaptic(50); 
+        }
+
+        if (triggerToast) {
+          triggerToast({
+            title: isIncome ? "Income Logged" : "Expense Logged",
+            subtitle: `${cleanEntryName} (${formatToastAmount(amountToProcess)}) • ${targetAcc.name}`,
+            accentColor: isIncome ? "#10B981" : "#F97316"
+          });
         }
       }
       closeQab();

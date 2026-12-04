@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef, useMemo } from "react";
 import {
   Home, Wallet, Calendar as CalendarIcon, CreditCard, CheckSquare,
-  Bell, Moon, Sun, Plus, Settings as SettingsIcon, LogOut, AlertCircle
+  Bell, Moon, Sun, Plus, Settings as SettingsIcon, LogOut, AlertCircle, CheckCircle2, X
 } from "lucide-react";
 
 // === FIREBASE INITIALIZATION ===
@@ -115,6 +115,29 @@ function LedgerApp() {
   const [globalActionConfig, setGlobalActionConfig] = useState({
     isOpen: false, title: "", message: "", confirmText: "Confirm", isDestructive: false, isAlertOnly: false, onConfirm: null
   });
+
+  // Branded Auto-Dismissing Toast Banner
+  const [toastBanner, setToastBanner] = useState(null);
+  const toastTimerRef = useRef(null);
+
+  const triggerToast = ({ title, subtitle, accentColor }) => {
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    setToastBanner({
+      id: Date.now(),
+      title,
+      subtitle,
+      accentColor: accentColor || signatureColor
+    });
+    toastTimerRef.current = setTimeout(() => {
+      setToastBanner(null);
+    }, 3000);
+  };
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    };
+  }, []);
 
   // Master Buffers
   const [cashOutGoal, setCashOutGoal] = useState(null);
@@ -1145,8 +1168,49 @@ function LedgerApp() {
           </div>
         </div>
 
+        {/* === BRANDED AUTO-DISMISSING TOAST BANNER === */}
+        {toastBanner && (
+          <div
+            key={toastBanner.id}
+            onClick={() => setToastBanner(null)}
+            className={`fixed top-5 left-1/2 -translate-x-1/2 z-[250] w-[92%] max-w-sm px-4 py-3.5 rounded-2xl shadow-2xl border flex items-center gap-3 cursor-pointer animate-slide-up transition-all ${
+              isDarkMode
+                ? "bg-[#1E293B]/95 border-slate-700 text-white backdrop-blur-md"
+                : "bg-white/95 border-slate-200 text-slate-900 backdrop-blur-md"
+            }`}
+          >
+            <div className={`w-10 h-10 rounded-full flex items-center justify-center p-0.5 border shrink-0 relative ${isDarkMode ? "bg-slate-800 border-slate-700" : "bg-slate-50 border-slate-200"}`}>
+              <img src="/login-logo.png" alt="Ledger Planner" className="w-full h-full object-cover rounded-full" />
+              <span
+                className="absolute -bottom-0.5 -right-0.5 w-4 h-4 rounded-full flex items-center justify-center text-white border-2 border-white dark:border-slate-800"
+                style={{ backgroundColor: toastBanner.accentColor }}
+              >
+                <CheckCircle2 size={10} strokeWidth={3} />
+              </span>
+            </div>
+            <div className="flex-1 min-w-0">
+              <p className="text-[11px] font-black uppercase tracking-widest leading-tight" style={{ color: toastBanner.accentColor }}>
+                {toastBanner.title}
+              </p>
+              <p className={`text-xs font-bold truncate mt-0.5 ${isDarkMode ? "text-slate-200" : "text-slate-700"}`}>
+                {toastBanner.subtitle}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                setToastBanner(null);
+              }}
+              className={`p-1.5 rounded-full transition-colors shrink-0 ${isDarkMode ? "text-slate-400 hover:text-white hover:bg-slate-800" : "text-slate-400 hover:text-slate-700 hover:bg-slate-100"}`}
+            >
+              <X size={14} strokeWidth={2.5} />
+            </button>
+          </div>
+        )}
+
         {/* === THE CORE MODAL INJECTIONS === */}
-        {isQabOpen && <QuickAddModal onClose={() => setIsQabOpen(false)} triggerHaptic={triggerHaptic} triggerVictory={triggerVictory} forcedTab={qabDrawerTab} />}
+        {isQabOpen && <QuickAddModal onClose={() => setIsQabOpen(false)} triggerHaptic={triggerHaptic} triggerVictory={triggerVictory} triggerToast={triggerToast} forcedTab={qabDrawerTab} />}
         
         {isNotificationsOpen && <CommandCenter 
           setIsNotificationsOpen={setIsNotificationsOpen} 

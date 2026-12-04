@@ -18,9 +18,11 @@ export default function Accounts({
   isDemoMode,
   triggerCelebration,
   setIsCashOutOpen,
-  setCashOutGoal
+  setCashOutGoal,
+  signatureColor: propSignatureColor
 }) {
-  const { user, currencySymbol = "$" } = useLedger();
+  const { user, currencySymbol = "$", signatureColor: contextSignatureColor = "#1877F2" } = useLedger();
+  const activeAccentColor = propSignatureColor || contextSignatureColor || "#1877F2";
   const creditStatus = user?.creditStatus || null;
   const userId = user?.uid || "UNKNOWN_USER";
 
@@ -387,7 +389,11 @@ export default function Accounts({
             <button
               key={tf}
               onClick={() => setTimeframe(tf)}
-              className={`px-4 py-1.5 rounded-full text-[10px] font-black uppercase tracking-widest transition-all ${timeframe === tf ? "bg-[#1877F2] text-white shadow-[0_4px_12px_rgba(24,119,242,0.3)]" : (isDarkMode ? "bg-slate-800/50 text-slate-500 hover:text-slate-300" : "bg-white/80 text-slate-400 hover:text-slate-600 border border-slate-200")}`}
+              className={`px-4 py-1.5 rounded-full text-[10px] font-black uppercase tracking-widest transition-all ${timeframe === tf ? "text-white" : (isDarkMode ? "bg-slate-800/50 text-slate-500 hover:text-slate-300" : "bg-white/80 text-slate-400 hover:text-slate-600 border border-slate-200")}`}
+              style={{
+                backgroundColor: timeframe === tf ? activeAccentColor : undefined,
+                boxShadow: timeframe === tf ? `0 4px 12px ${activeAccentColor}4D` : undefined
+              }}
             >
               {tf}
             </button>

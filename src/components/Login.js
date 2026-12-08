@@ -1,7 +1,23 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import { Mail, Lock, User, Loader2, AlertCircle, CheckCircle2, Eye, EyeOff, Fingerprint, ShieldCheck } from "lucide-react";
 import { auth } from "../firebase";
-import { sendPasswordResetEmail } from "firebase/auth";
+import { sendPasswordResetEmail, signInWithEmailAndPassword } from "firebase/auth";
+
+const safeGetStorage = (key) => {
+  try {
+    if (typeof window === "undefined") return null;
+    return window.localStorage.getItem(key);
+  } catch (e) {
+    return null;
+  }
+};
+
+const safeSetStorage = (key, value) => {
+  try {
+    if (typeof window === "undefined") return;
+    window.localStorage.setItem(key, value);
+  } catch (e) {}
+};
 
 export default function Login({
   isAuthLoading,
@@ -27,6 +43,7 @@ export default function Login({
   // Biometric Engine State Hooks
   const [showEnrollmentModal, setShowEnrollmentModal] = useState(false);
   const [isBiometricAuthenticating, setIsBiometricAuthenticating] = useState(false);
+  const pendingCredentialsRef = useRef({ email: "", password: "" });
 
   // === TIME-BASED DARK MODE ENGINE ===
   useEffect(() => {
@@ -38,62 +55,116 @@ export default function Login({
         setIsDarkMode(false);
       }
     };
-    
+
     checkTimeForTheme();
     const timer = setInterval(checkTimeForTheme, 60000);
     return () => clearInterval(timer);
   }, []);
 
-  // === ITEM #1: AUTO-PROMPT BIOMETRIC ARCHITECTURE ON LAUNCH ===
-  useEffect(() => {
-    const triggerAutoBiometricPrompt = async () => {
-      if (typeof window === "undefined") return;
-      const isEnrolled = localStorage.getItem("lp_passkey_enrolled") === "true";
-      if (isEnrolled && auth.currentUser === null) {
-        await handleBiometricAuthExchange();
+  // === SAVE CREDENTIALS TO DEVICE KEYCHAIN / BIOMETRIC STORE ===
+  const storeDeviceCredential = async (userEmail, userPassword, displayName = "") => {
+    try {
+      if (typeof window !== "undefined" && window.navigator?.credentials && window.PasswordCredential) {
+        const cred = new window.PasswordCredential({
+          id: userEmail.trim(),
+          password: userPassword,
+          name: displayName || userEmail.trim()
+        });
+        await window.navigator.credentials.store(cred);
       }
-    };
-    const promptTimer = setTimeout(triggerAutoBiometricPrompt, 800);
-    return () => clearTimeout(promptTimer);
-  }, []);
+      safeSetStorage("lp_passkey_enrolled", "true");
+      safeSetStorage("lp_remembered_biometric_user", userEmail.trim());
+    } catch (err) {
+      safeSetStorage("lp_passkey_enrolled", "true");
+      safeSetStorage("lp_remembered_biometric_user", userEmail.trim());
+    }
+  };
 
-  // Native WebAuthn Key Retrieval Simulator API
-  const handleBiometricAuthExchange = async () => {
+  // === NATIVE BIOMETRIC / KEYCHAIN SIGN-IN HANDLER ===
+  const handleBiometricAuthExchange = async (isAutoLaunch = false) => {
     try {
       setIsBiometricAuthenticating(true);
-      setAuthError("");
-      
-      if (window.navigator.credentials) {
-        await new Promise((resolve) => setTimeout(resolve, 1500));
-        
-        const rememberedEmail = localStorage.getItem("lp_remembered_biometric_user");
+      if (!isAutoLaunch) setAuthError("");
+
+      if (typeof window === "undefined" || !window.navigator?.credentials) {
+        if (!isAutoLaunch) {
+          setAuthError("Biometric sign-in is not supported on this browser.");
+        }
+        return;
+      }
+
+      const cred = await window.navigator.credentials.get({
+        password: true,
+        mediation: isAutoLaunch ? "optional" : "required"
+      });
+
+      if (cred && cred.id && cred.password) {
+        const resolvedEmail = cred.id.trim();
+        setEmail(resolvedEmail);
+        setPassword(cred.password);
+
+        if (typeof window.navigator.vibrate === "function") {
+          window.navigator.vibrate(50);
+        }
+
+        await signInWithEmailAndPassword(auth, resolvedEmail, cred.password);
+        safeSetStorage("lp_passkey_enrolled", "true");
+        safeSetStorage("lp_remembered_biometric_user", resolvedEmail);
+        return;
+      }
+
+      if (!isAutoLaunch) {
+        const rememberedEmail = safeGetStorage("lp_remembered_biometric_user");
         if (rememberedEmail) {
           setEmail(rememberedEmail);
-          setPassword("••••••••");
-          if (typeof window !== "undefined" && window.navigator.vibrate) window.navigator.vibrate(50);
+          setAuthError("Enter your password once on this device to link Face ID / Touch ID.");
         } else {
-          throw new Error("No enrollment profile mapped to this hardware ecosystem.");
+          setAuthError("Sign in with your email and password once on this device to link Face ID / Touch ID.");
         }
-      } else {
-        throw new Error("Biometric hardware missing or communication layer blocked.");
       }
     } catch (err) {
-      setAuthError(err.message || "Biometric confirmation handshake timed out.");
+      if (!isAutoLaunch) {
+        if (err?.name === "NotAllowedError") {
+          setAuthError("Biometric verification was canceled.");
+        } else {
+          setAuthError("Sign in with your email and password once on this device to link Face ID / Touch ID.");
+        }
+      }
     } finally {
       setIsBiometricAuthenticating(false);
     }
   };
 
-  // ITEM #2: PROGRESSIVE ENROLLMENT DEVICE INTERCEPT ROUTINE REGISTER
+  // === AUTO-PROMPT BIOMETRIC ARCHITECTURE ON LAUNCH ===
+  useEffect(() => {
+    const triggerAutoBiometricPrompt = async () => {
+      if (typeof window === "undefined") return;
+      const isEnrolled = safeGetStorage("lp_passkey_enrolled") === "true";
+      if (isEnrolled && auth.currentUser === null) {
+        await handleBiometricAuthExchange(true);
+      }
+    };
+    const promptTimer = setTimeout(triggerAutoBiometricPrompt, 600);
+    return () => clearTimeout(promptTimer);
+  }, []);
+
+  // === ENROLL DEVICE BIOMETRICS ===
   const handleEnrollDeviceBiometrics = async () => {
     try {
-      if (!email.trim()) return;
-      localStorage.setItem("lp_passkey_enrolled", "true");
-      localStorage.setItem("lp_remembered_biometric_user", email.trim());
-      if (typeof window !== "undefined" && window.navigator.vibrate) window.navigator.vibrate([30, 50, 30]);
+      const targetEmail = pendingCredentialsRef.current.email || email.trim();
+      const targetPassword = pendingCredentialsRef.current.password || password;
+      if (!targetEmail || !targetPassword) {
+        setShowEnrollmentModal(false);
+        return;
+      }
+      await storeDeviceCredential(targetEmail, targetPassword, firstName);
+      if (typeof window !== "undefined" && typeof window.navigator.vibrate === "function") {
+        window.navigator.vibrate([30, 50, 30]);
+      }
       setShowEnrollmentModal(false);
     } catch (err) {
       console.error("Enrollment handshake rejected", err);
+      setShowEnrollmentModal(false);
     }
   };
 
@@ -103,7 +174,7 @@ export default function Login({
       setResetEmailSent(false);
       return;
     }
-    
+
     try {
       setIsResetting(true);
       setAuthError("");
@@ -124,14 +195,15 @@ export default function Login({
 
   const handleInterceptedSubmit = async (e) => {
     e.preventDefault();
-    await handleAuthSubmit(e);
-    
-    if (typeof window !== "undefined" && auth.currentUser) {
-      const isEnrolled = localStorage.getItem("lp_passkey_enrolled") === "true";
-      if (!isEnrolled && email.trim() !== "") {
-        setTimeout(() => setShowEnrollmentModal(true), 600);
-      }
+    const cleanEmail = email.trim();
+    const rawPassword = password;
+    pendingCredentialsRef.current = { email: cleanEmail, password: rawPassword };
+
+    if (cleanEmail && rawPassword) {
+      await storeDeviceCredential(cleanEmail, rawPassword, firstName);
     }
+
+    await handleAuthSubmit(e);
   };
 
   if (isAuthLoading || isBiometricAuthenticating) {
@@ -143,12 +215,12 @@ export default function Login({
   }
 
   const inputStyles = `w-full border text-sm font-bold rounded-2xl py-3.5 pl-12 pr-12 focus:outline-none focus:border-[#1877F2] transition-colors ${
-    isDarkMode 
-      ? "bg-[#0F172A] border-slate-700 text-white placeholder-slate-600" 
+    isDarkMode
+      ? "bg-[#0F172A] border-slate-700 text-white placeholder-slate-600"
       : "bg-slate-50 border-slate-200 text-slate-900 placeholder-slate-400"
   }`;
 
-  const isSubmitDisabled = !email || !password || (!isLoginMode && !firstName.trim());
+  const isSubmitDisabled = !email.trim() || !password || (!isLoginMode && !firstName.trim());
 
   return (
     <div className={`min-h-screen lg:h-screen w-full flex font-sans lg:overflow-hidden transition-colors duration-500 ${isDarkMode ? "bg-[#0F172A]" : "bg-[#F8FAFC]"}`}>
@@ -174,9 +246,9 @@ export default function Login({
           <div className="w-32 max-w-sm h-px bg-white/30 mx-auto mb-8 rounded-full"></div>
           
           <div className="flex items-center justify-center gap-6 text-sm font-bold text-blue-200 uppercase tracking-widest">
-             <span className="flex items-center gap-2"><CheckCircle2 size={16} className="text-[#10B981]"/> Secure Vault</span>
-             <span className="flex items-center gap-2"><CheckCircle2 size={16} className="text-[#10B981]"/> 256-bit Encrypted</span>
-             <span className="flex items-center gap-2"><CheckCircle2 size={16} className="text-[#10B981]"/> 100% Ad-Free</span>
+            <span className="flex items-center gap-2"><CheckCircle2 size={16} className="text-[#10B981]" /> Secure Vault</span>
+            <span className="flex items-center gap-2"><CheckCircle2 size={16} className="text-[#10B981]" /> 256-bit Encrypted</span>
+            <span className="flex items-center gap-2"><CheckCircle2 size={16} className="text-[#10B981]" /> 100% Ad-Free</span>
           </div>
         </div>
       </div>
@@ -216,12 +288,20 @@ export default function Login({
             
             {/* DYNAMIC ALERT BANNERS */}
             {authError && (
-              <div className="bg-red-50 border border-red-200 text-red-600 text-xs font-bold p-3 rounded-xl flex items-center gap-2 animate-fade-in">
+              <div className={`border text-xs font-bold p-3 rounded-xl flex items-center gap-2 animate-fade-in ${
+                isDarkMode
+                  ? "bg-red-950/50 border-red-800/60 text-red-300"
+                  : "bg-red-50 border-red-200 text-red-600"
+              }`}>
                 <AlertCircle size={16} className="shrink-0" /> {authError}
               </div>
             )}
             {resetEmailSent && !authError && (
-              <div className="bg-emerald-50 border border-emerald-200 text-emerald-600 text-xs font-bold p-3 rounded-xl flex items-center gap-2 animate-fade-in">
+              <div className={`border text-xs font-bold p-3 rounded-xl flex items-center gap-2 animate-fade-in ${
+                isDarkMode
+                  ? "bg-emerald-950/50 border-emerald-800/60 text-emerald-300"
+                  : "bg-emerald-50 border-emerald-200 text-emerald-600"
+              }`}>
                 <CheckCircle2 size={16} className="shrink-0" /> Password reset link sent to your email.
               </div>
             )}
@@ -231,13 +311,15 @@ export default function Login({
               <div className="space-y-1 animate-fade-in">
                 <label className={`text-[10px] font-black uppercase tracking-wider pl-1 transition-colors ${isDarkMode ? "text-slate-500" : "text-slate-400"}`}>First Name</label>
                 <div className="relative">
-                  <input 
-                    type="text" 
-                    required 
-                    value={firstName} 
-                    onChange={(e) => setFirstName && setFirstName(e.target.value)} 
-                    className={inputStyles} 
-                    placeholder="Your first name" 
+                  <input
+                    type="text"
+                    name="firstName"
+                    autoComplete="given-name"
+                    required
+                    value={firstName}
+                    onChange={(e) => setFirstName && setFirstName(e.target.value)}
+                    className={inputStyles}
+                    placeholder="Your first name"
                   />
                   <User className={`absolute left-4 top-1/2 -translate-y-1/2 ${isDarkMode ? "text-slate-500" : "text-slate-400"}`} size={20} />
                 </div>
@@ -248,13 +330,15 @@ export default function Login({
             <div className="space-y-1">
               <label className={`text-[10px] font-black uppercase tracking-wider pl-1 transition-colors ${isDarkMode ? "text-slate-500" : "text-slate-400"}`}>Email</label>
               <div className="relative">
-                <input 
-                  type="email" 
-                  required 
-                  value={email} 
-                  onChange={(e) => { setEmail(e.target.value); setResetEmailSent(false); }} 
-                  className={inputStyles} 
-                  placeholder="name@email.com" 
+                <input
+                  type="email"
+                  name="email"
+                  autoComplete="email"
+                  required
+                  value={email}
+                  onChange={(e) => { setEmail(e.target.value); setResetEmailSent(false); }}
+                  className={inputStyles}
+                  placeholder="name@email.com"
                 />
                 <Mail className={`absolute left-4 top-1/2 -translate-y-1/2 ${isDarkMode ? "text-slate-500" : "text-slate-400"}`} size={20} />
               </div>
@@ -265,8 +349,8 @@ export default function Login({
               <div className="flex justify-between items-center pl-1 pr-1">
                 <label className={`text-[10px] font-black uppercase tracking-wider transition-colors ${isDarkMode ? "text-slate-500" : "text-slate-400"}`}>Password</label>
                 {isLoginMode && (
-                  <button 
-                    type="button" 
+                  <button
+                    type="button"
                     onClick={handleForgotPassword}
                     disabled={isResetting}
                     className="text-[10px] font-black text-[#1877F2] hover:underline transition-all active:scale-95"
@@ -278,18 +362,20 @@ export default function Login({
 
               <div className="flex items-center gap-3 w-full">
                 <div className="relative flex-1">
-                  <input 
+                  <input
                     type={showPassword ? "text" : "password"}
-                    required={!resetEmailSent} 
-                    value={password} 
-                    onChange={(e) => setPassword(e.target.value)} 
-                    className={inputStyles} 
-                    placeholder="••••••••" 
+                    name="password"
+                    autoComplete={isLoginMode ? "current-password" : "new-password"}
+                    required={!resetEmailSent}
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    className={inputStyles}
+                    placeholder="••••••••"
                   />
                   <Lock className={`absolute left-4 top-1/2 -translate-y-1/2 ${isDarkMode ? "text-slate-500" : "text-slate-400"}`} size={20} />
-                  <button 
-                    type="button" 
-                    onClick={() => setShowPassword(!showPassword)} 
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword(!showPassword)}
                     className={`absolute right-4 top-1/2 -translate-y-1/2 hover:text-[#1877F2] transition-colors ${isDarkMode ? "text-slate-500" : "text-slate-400"}`}
                   >
                     {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
@@ -299,8 +385,8 @@ export default function Login({
                 {/* PREMIUM BRANDED EXTERNAL BIOMETRIC ACTION CELL ANCHOR BUTTON */}
                 <button
                   type="button"
-                  onClick={handleBiometricAuthExchange}
-                  title="Authenticate secure biometrics key"
+                  onClick={() => handleBiometricAuthExchange(false)}
+                  title="Sign in with Face ID, Touch ID, or Biometrics"
                   className="w-[50px] h-[50px] shrink-0 rounded-2xl flex items-center justify-center text-white transition-all active:scale-95 hover:opacity-95 shadow-md bg-[#1877F2]"
                 >
                   <Fingerprint size={22} className="stroke-[2.5]" />
@@ -309,12 +395,12 @@ export default function Login({
             </div>
             
             {/* SUBMIT BUTTON */}
-            <button 
-              type="submit" 
-              disabled={isSubmitDisabled} 
+            <button
+              type="submit"
+              disabled={isSubmitDisabled}
               className={`w-full mt-2 py-3.5 rounded-2xl font-black text-sm uppercase tracking-widest flex items-center justify-center gap-2 transition-all ${
-                isSubmitDisabled 
-                  ? isDarkMode ? "bg-slate-800 text-slate-500 cursor-not-allowed" : "bg-slate-200 text-slate-400 cursor-not-allowed" 
+                isSubmitDisabled
+                  ? isDarkMode ? "bg-slate-800 text-slate-500 cursor-not-allowed" : "bg-slate-200 text-slate-400 cursor-not-allowed"
                   : "bg-[#1877F2] text-white shadow-[0_8px_20px_rgba(24,119,242,0.3)] hover:-translate-y-0.5 active:scale-95"
               }`}
             >
@@ -325,9 +411,9 @@ export default function Login({
             <div className="text-center pt-1">
               <p className={`text-xs font-medium transition-colors ${isDarkMode ? "text-slate-400" : "text-slate-500"}`}>
                 {isLoginMode ? "Don't have an account? " : "Already have an account? "}
-                <button 
-                  type="button" 
-                  onClick={() => { setIsLoginMode(!isLoginMode); setAuthError(""); setResetEmailSent(false); }} 
+                <button
+                  type="button"
+                  onClick={() => { setIsLoginMode(!isLoginMode); setAuthError(""); setResetEmailSent(false); }}
                   className="font-black text-[#1877F2] hover:underline"
                 >
                   {isLoginMode ? "Create one" : "Log in"}
@@ -343,20 +429,20 @@ export default function Login({
             </div>
 
             {/* GOOGLE LOGIN BUTTON */}
-            <button 
-              type="button" 
+            <button
+              type="button"
               onClick={handleGoogleLogin}
               className={`w-full py-3.5 rounded-2xl font-black text-sm flex items-center justify-center gap-3 transition-all active:scale-[0.98] border-2 ${
-                isDarkMode 
-                  ? "bg-[#0F172A] border-slate-700 text-slate-200 hover:bg-slate-800" 
+                isDarkMode
+                  ? "bg-[#0F172A] border-slate-700 text-slate-200 hover:bg-slate-800"
                   : "bg-white border-slate-100 text-slate-700 hover:bg-slate-50 hover:border-slate-200"
               }`}
             >
               <svg className="w-5 h-5" viewBox="0 0 24 24">
-                <path d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" fill="#4285F4"/>
-                <path d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" fill="#34A853"/>
-                <path d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z" fill="#FBBC05"/>
-                <path d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z" fill="#EA4335"/>
+                <path d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" fill="#4285F4" />
+                <path d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" fill="#34A853" />
+                <path d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z" fill="#FBBC05" />
+                <path d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z" fill="#EA4335" />
               </svg>
               Continue with Google
             </button>
@@ -365,8 +451,8 @@ export default function Login({
             {!isLoginMode && (
               <div className="pt-3 pb-2 flex items-center justify-center gap-4 text-[11px] font-black uppercase tracking-widest">
                 <span className={`transition-colors ${isDarkMode ? "text-white" : "text-slate-900"}`}>Not ready yet?</span>
-                <a 
-                  href="https://demo.ledgerplanner.com" 
+                <a
+                  href="https://demo.ledgerplanner.com"
                   className="text-[#1877F2] border-2 border-[#1877F2] px-4 py-2 rounded-lg hover:bg-[#1877F2] hover:text-white transition-all active:scale-95"
                 >
                   Try Demo
@@ -378,7 +464,7 @@ export default function Login({
         </div>
       </div>
 
-      {/* ITEM #2: PROGRESSIVE AUTH BIOMETRIC ENROLLMENT INTERCEPT DIALOG MODAL LAYOUT OVERLAY */}
+      {/* PROGRESSIVE AUTH BIOMETRIC ENROLLMENT INTERCEPT DIALOG */}
       {showEnrollmentModal && (
         <div className="fixed inset-0 z-[300] flex items-center justify-center p-4 bg-black/60 backdrop-blur-md">
           <div className={`w-full max-w-sm p-6 rounded-[2.2rem] shadow-2xl transition-colors ${isDarkMode ? "bg-[#1E293B] border border-slate-700" : "bg-white"}`}>
@@ -388,18 +474,20 @@ export default function Login({
               </div>
               <h3 className={`text-xl font-black uppercase tracking-tight mb-2 ${isDarkMode ? "text-white" : "text-slate-900"}`}>Secure Your Vault</h3>
               <p className={`text-xs font-bold leading-relaxed mb-6 ${isDarkMode ? "text-slate-400" : "text-slate-500"}`}>
-                Activate biometric validation tracking records to unlock Ledger Planner instantly without keying your baseline credentials on subsequent entries.
+                Activate biometric verification so you can unlock Ledger Planner with Face ID or Touch ID on future visits.
               </p>
-              
+
               <div className="flex gap-3 w-full">
-                <button 
-                  onClick={() => setShowEnrollmentModal(false)} 
+                <button
+                  type="button"
+                  onClick={() => setShowEnrollmentModal(false)}
                   className={`flex-1 py-3.5 rounded-xl font-black text-xs uppercase tracking-widest transition-all active:scale-95 ${isDarkMode ? "bg-slate-800 text-slate-300 hover:bg-slate-700" : "bg-slate-100 text-slate-600 hover:bg-slate-200"}`}
                 >
                   Skip
                 </button>
-                <button 
-                  onClick={handleEnrollDeviceBiometrics} 
+                <button
+                  type="button"
+                  onClick={handleEnrollDeviceBiometrics}
                   className="flex-1 py-3.5 rounded-xl font-black text-xs uppercase tracking-widest text-white shadow-lg transition-all active:scale-95 bg-[#1877F2] shadow-blue-500/20"
                 >
                   Enable Touch

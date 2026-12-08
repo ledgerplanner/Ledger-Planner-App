@@ -1106,17 +1106,17 @@ function LedgerApp() {
         {/* PRIMARY VIEWPORT ROUTER */}
         <div className="flex-1 flex flex-col relative h-full min-h-0 overflow-hidden">
           
-          {/* PINNED TOP STATUS / DEMO CONVERSION BAR (DESKTOP, TABLET & MOBILE) */}
+          {/* PINNED TOP STATUS / DEMO CONVERSION BAR (INVERTS LIGHT/DARK THEME AUTOMATICALLY) */}
           {!isOnline ? (
             <div className="w-full shrink-0 bg-[#F97316] text-white text-[10px] font-black uppercase tracking-widest py-2 px-4 flex items-center justify-center gap-1.5 z-50 shadow-md">
               <AlertCircle size={12} strokeWidth={3} /> Connection Lost: Read-Only Mode
             </div>
           ) : isDemoMode ? (
-            <div className={`w-full shrink-0 px-4 sm:px-6 lg:pr-8 py-2.5 flex items-center justify-between gap-3 z-50 border-b shadow-sm ${isDarkMode ? "bg-[#0F172A] border-slate-800 text-slate-200" : "bg-slate-900 border-slate-800 text-white"}`}>
+            <div className={`w-full shrink-0 px-4 sm:px-6 lg:pr-8 py-2.5 flex items-center justify-between gap-3 z-50 border-b shadow-sm transition-colors duration-300 ${isDarkMode ? "bg-white border-slate-200 text-[#0F172A]" : "bg-[#0F172A] border-slate-800 text-white"}`}>
               <div className="flex items-center gap-2 min-w-0">
                 <span className="w-2.5 h-2.5 rounded-full bg-[#F97316] animate-pulse shadow-[0_0_8px_rgba(249,115,22,0.85)] shrink-0"></span>
                 <span className="text-[10px] sm:text-xs font-black uppercase tracking-widest truncate">
-                  Live Demo <span className="hidden md:inline text-slate-400 font-bold">• Resets on refresh</span>
+                  Live Demo <span className={`hidden md:inline font-bold ${isDarkMode ? "text-slate-500" : "text-slate-400"}`}>• Resets on refresh</span>
                 </span>
               </div>
               <button

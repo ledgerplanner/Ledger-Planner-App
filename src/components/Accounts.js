@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from "react";
-import { ArrowRightLeft, PlusCircle, Edit2, Target, CheckCircle2, Calendar as CalendarIcon, ArrowDown, X, TrendingUp } from "lucide-react";
+import { ArrowRightLeft, PlusCircle, Edit2, Target, CheckCircle2, ArrowDown, X, TrendingUp } from "lucide-react";
 import { useLedger } from "../context/LedgerContext";
 
 export default function Accounts({
@@ -28,6 +28,7 @@ export default function Accounts({
 
   const [isBannerDismissed, setIsBannerDismissed] = useState(false);
   const chartScrollRef = useRef(null);
+  const celebratedGoalIdsRef = useRef(null);
 
   const [todayMidnight, setTodayMidnight] = useState(() => {
     const d = new Date();
@@ -69,6 +70,36 @@ export default function Accounts({
   
   const liquidAccounts = accounts.filter(a => !a.isGoal);
   const goalAccounts = accounts.filter(a => a.isGoal);
+
+  useEffect(() => {
+    if (celebratedGoalIdsRef.current === null) {
+      const initiallyCompleted = new Set();
+      goalAccounts.forEach((goal) => {
+        const targetAmt = Number(goal.targetAmount) || 0;
+        const balanceAmt = Number(goal.balance) || 0;
+        if (targetAmt > 0 && balanceAmt >= targetAmt) {
+          initiallyCompleted.add(goal.id);
+        }
+      });
+      celebratedGoalIdsRef.current = initiallyCompleted;
+      return;
+    }
+
+    goalAccounts.forEach((goal) => {
+      const targetAmt = Number(goal.targetAmount) || 0;
+      const balanceAmt = Number(goal.balance) || 0;
+      const isComplete = targetAmt > 0 && balanceAmt >= targetAmt;
+
+      if (isComplete && !celebratedGoalIdsRef.current.has(goal.id)) {
+        celebratedGoalIdsRef.current.add(goal.id);
+        if (typeof triggerCelebration === "function") {
+          setTimeout(() => triggerCelebration(), 250);
+        }
+      } else if (!isComplete && celebratedGoalIdsRef.current.has(goal.id)) {
+        celebratedGoalIdsRef.current.delete(goal.id);
+      }
+    });
+  }, [goalAccounts, triggerCelebration]);
   
   const netWorth = liquidAccounts.reduce((sum, a) => sum + (Number(a.balance) || 0), 0);
   
@@ -620,20 +651,14 @@ export default function Accounts({
             ) : (
                 <div className="space-y-4">
                 {goalAccounts.map((goal) => {
-                    const targetAmt = Number(goal.targetAmount) || 1;
+                    const hasTarget = Number(goal.targetAmount) > 0;
+                    const targetAmt = hasTarget ? Number(goal.targetAmount) : 0;
                     const balanceAmt = Number(goal.balance) || 0;
-                    const isComplete = balanceAmt >= targetAmt;
-                    const progressPct = Math.min((balanceAmt / targetAmt) * 100, 100);
+                    const isComplete = hasTarget && balanceAmt >= targetAmt;
+                    const progressPct = hasTarget ? Math.min((balanceAmt / targetAmt) * 100, 100) : 100;
                     
                     const isZero = balanceAmt === 0;
                     const isNegative = balanceAmt < 0;
-  
-                    if (!goal.hasCelebratedOnce && isComplete) {
-                      goal.hasCelebratedOnce = true;
-                      if (typeof triggerCelebration === "function") {
-                        setTimeout(() => triggerCelebration(), 250);
-                      }
-                    }
   
                     return (
                     <div key={goal.id} className={`flex flex-col p-5 rounded-[1.5rem] border shadow-sm transition-all ${isDarkMode ? "bg-slate-800/50 border-slate-700 hover:bg-slate-800" : "bg-white border-slate-100 hover:bg-slate-50"}`}>
@@ -647,7 +672,9 @@ export default function Accounts({
                                 <p className={`font-black text-base truncate leading-tight mb-1 ${isDarkMode ? "text-slate-200" : "text-slate-800"}`}>
                                     {goal.name}
                                 </p>
-                                <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">Target: {currencySymbol}{targetAmt.toLocaleString("en-US", { minimumFractionDigits: 0 })}</span>
+                                <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">
+                                  {hasTarget ? `Target: ${currencySymbol}${targetAmt.toLocaleString("en-US", { minimumFractionDigits: 0 })}` : goal.type || "Savings Vault"}
+                                </span>
                               </div>
                            </div>
                            <button 

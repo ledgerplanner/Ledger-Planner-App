@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef, useMemo } from "react";
 import {
   Home, Wallet, Calendar as CalendarIcon, CreditCard, CheckSquare,
-  Bell, Moon, Sun, Plus, Settings as SettingsIcon, LogOut, AlertCircle, CheckCircle2, X
+  Bell, Moon, Sun, Plus, Settings as SettingsIcon, LogOut, AlertCircle, CheckCircle2, X, ArrowRight, Sparkles
 } from "lucide-react";
 
 // === FIREBASE INITIALIZATION ===
@@ -40,6 +40,8 @@ import EditEntryDrawer from "./components/modals/EditEntryDrawer";
 import PaymentModal from "./components/modals/PaymentModal";
 import InstallmentPromptModal from "./components/modals/InstallmentPromptModal";
 
+const SALES_CHECKOUT_URL = "https://ledgerplanner.com/#pricing";
+
 function LedgerApp() {
   // 1. INITIATE THE BACKGROUND DATA PUMP
   useLedgerData();
@@ -64,6 +66,31 @@ function LedgerApp() {
   const [manualThemeOverride, setManualThemeOverride] = useState(false);
   const [isScrolled, setIsScrolled] = useState(false);
   const scrollRef = useRef(null);
+
+  // === DEMO CONVERSION ENGINE ===
+  const [demoActionCount, setDemoActionCount] = useState(0);
+  const [hasSeenDemoNudge, setHasSeenDemoNudge] = useState(false);
+  const [isDemoNudgeOpen, setIsDemoNudgeOpen] = useState(false);
+
+  const registerDemoAction = () => {
+    if (!isDemoMode || hasSeenDemoNudge) return;
+    setDemoActionCount((prev) => {
+      const next = prev + 1;
+      if (next >= 2) {
+        setHasSeenDemoNudge(true);
+        setTimeout(() => {
+          triggerHaptic(30);
+          setIsDemoNudgeOpen(true);
+        }, 900);
+      }
+      return next;
+    });
+  };
+
+  const handleGoToPricing = () => {
+    triggerHaptic(30);
+    window.location.href = SALES_CHECKOUT_URL;
+  };
 
   // === FORT KNOX OFFLINE ENGINE ===
   const [isOnline, setIsOnline] = useState(typeof navigator !== "undefined" ? navigator.onLine : true);
@@ -128,6 +155,7 @@ function LedgerApp() {
       subtitle,
       accentColor: accentColor || signatureColor
     });
+    registerDemoAction();
     toastTimerRef.current = setTimeout(() => {
       setToastBanner(null);
     }, 3000);
@@ -317,6 +345,7 @@ function LedgerApp() {
     if (!isDemoMode && user) { await setDoc(doc(db, "users", user.uid, "settings", "paydayConfig"), editPaydayConfig); }
     setIsPaydaySetupOpen(false); 
     triggerVictory();
+    registerDemoAction();
   };
 
   const calculatePaydayGroup = (dateString) => {
@@ -405,6 +434,7 @@ function LedgerApp() {
       });
     }
     triggerVictory(); 
+    registerDemoAction();
     setInstallmentPromptConfig({ isOpen: false, billId: null, nextDate: "", amountToPay: 0, nextAmountDue: "", accountId: "" });
   };
 
@@ -489,6 +519,7 @@ function LedgerApp() {
 
     const celebrateInstallmentPayoff = () => {
       triggerVictory();
+      registerDemoAction();
       if (isInstallmentCompleted) {
         openGlobalAction(
           "Installment Paid Off!",
@@ -598,6 +629,7 @@ function LedgerApp() {
 
     setSelectedEntry({ ...selectedEntry, ...updatePayload });
     setIsEditingEntry(false); triggerVictory();
+    registerDemoAction();
   };
 
   const handleAddTodo = async (e, emojiPayload = "📝") => {
@@ -628,6 +660,7 @@ function LedgerApp() {
         });
       }
       triggerVictory();
+      registerDemoAction();
       setNewTodoText("");
       if (newTodoPriority !== 3) setNewTodoPriority(3);
     } catch (error) { 
@@ -979,17 +1012,34 @@ function LedgerApp() {
       dynamicBills.some((b) => !b.isPaid && (b.isOverdue || b.payday === "Due Now")) ||
       (!isPushEnabled && !isDemoMode);
     const hasUnreadGoldBriefing = Boolean(hasUnreadBriefing);
+    const hasTopBanner = !isOnline || isDemoMode;
 
     return (
-      <header className={`px-6 pt-12 pb-5 shadow-[0_8px_30px_rgb(0,0,0,0.04)] relative overflow-hidden mb-8 z-30 rounded-b-[3rem] ${isDarkMode ? "bg-[#1E293B]" : "bg-white"}`}>
+      <header className={`px-6 ${hasTopBanner ? "pt-14" : "pt-12"} pb-5 shadow-[0_8px_30px_rgb(0,0,0,0.04)] relative overflow-hidden mb-8 z-30 rounded-b-[3rem] ${isDarkMode ? "bg-[#1E293B]" : "bg-white"}`}>
         
-        {!isOnline && (
+        {!isOnline ? (
           <div className="absolute top-0 left-0 w-full bg-[#F97316] text-white text-[10px] font-black uppercase tracking-widest py-1.5 flex items-center justify-center gap-1.5 z-50 shadow-md animate-slide-up">
             <AlertCircle size={12} strokeWidth={3} /> Connection Lost: Read-Only Mode
           </div>
-        )}
+        ) : isDemoMode ? (
+          <div className={`absolute top-0 left-0 w-full px-4 py-1.5 flex items-center justify-between gap-2 z-50 border-b ${isDarkMode ? "bg-[#0F172A]/95 border-slate-800 text-slate-300" : "bg-slate-900 border-slate-800 text-white"}`}>
+            <div className="flex items-center gap-1.5 min-w-0">
+              <span className="w-2 h-2 rounded-full bg-[#10B981] animate-pulse shrink-0"></span>
+              <span className="text-[10px] font-black uppercase tracking-widest truncate">
+                Live Demo <span className="hidden sm:inline text-slate-400 font-bold">• Resets on refresh</span>
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={handleGoToPricing}
+              className="px-3 py-1 rounded-full bg-[#10B981] hover:bg-emerald-500 text-white text-[10px] font-black uppercase tracking-widest flex items-center gap-1 shadow-[0_0_12px_rgba(16,185,129,0.5)] transition-transform active:scale-95 shrink-0"
+            >
+              Get Full Access <ArrowRight size={11} strokeWidth={3} />
+            </button>
+          </div>
+        ) : null}
 
-        <div className={`flex justify-between items-center mb-6 relative z-30 h-10 ${!isOnline ? "mt-4" : ""}`}>
+        <div className={`flex justify-between items-center mb-6 relative z-30 h-10 ${hasTopBanner ? "mt-2" : ""}`}>
           <div className="flex items-center gap-2">
             <button onClick={() => { setIsDarkMode(!isDarkMode); setManualThemeOverride(true); triggerHaptic(20); }} className={`w-10 h-10 rounded-full flex items-center justify-center border transition-colors shadow-sm ${isDarkMode ? "bg-slate-800 border-slate-700 text-slate-300 hover:text-[#1877F2]" : "bg-white border-slate-100 text-slate-400 hover:text-[#1877F2]"}`}>
               {isDarkMode ? <Sun size={18} /> : <Moon size={18} />}
@@ -1072,7 +1122,27 @@ function LedgerApp() {
               </button>
             ))}
           </div>
-          <div className="mt-auto pt-4 shrink-0">
+          <div className="mt-auto pt-4 shrink-0 space-y-3">
+            {isDemoMode && (
+              <div className={`p-4 rounded-2xl border transition-colors ${isDarkMode ? "bg-slate-800/80 border-slate-700" : "bg-emerald-50/80 border-emerald-200"}`}>
+                <div className="flex items-center gap-1.5 mb-1">
+                  <Sparkles size={13} className="text-[#10B981]" />
+                  <p className={`text-[10px] font-black uppercase tracking-widest ${isDarkMode ? "text-emerald-400" : "text-emerald-700"}`}>
+                    Sandbox Preview
+                  </p>
+                </div>
+                <p className={`text-xs font-bold leading-snug mb-3 ${isDarkMode ? "text-slate-200" : "text-slate-700"}`}>
+                  Ready for your own numbers?
+                </p>
+                <button
+                  type="button"
+                  onClick={handleGoToPricing}
+                  className="w-full py-2.5 rounded-xl bg-[#10B981] hover:bg-emerald-500 text-white font-black uppercase tracking-widest text-[10px] flex items-center justify-center gap-1.5 shadow-[0_8px_16px_rgba(16,185,129,0.25)] transition-transform active:scale-95"
+                >
+                  Unlock Full Vault <ArrowRight size={13} strokeWidth={2.5} />
+                </button>
+              </div>
+            )}
             <button onClick={handleOpenQab} className="w-full py-4 rounded-2xl flex items-center justify-center gap-2 text-white font-black uppercase tracking-widest text-xs transition-transform active:scale-95 hover:-translate-y-1" style={{ backgroundColor: signatureColor }}><Plus size={18} /> Quick Add</button>
           </div>
         </div>
@@ -1355,6 +1425,45 @@ function LedgerApp() {
             handleExportData={handleExportData} 
             triggerVictory={triggerVictory} 
           />
+        )}
+
+        {/* === DEMO "AHA! MOMENT" CONVERSION MODAL === */}
+        {isDemoMode && isDemoNudgeOpen && (
+          <div className="fixed inset-0 z-[210] flex items-center justify-center px-4">
+            <div className="absolute inset-0 bg-slate-900/50 backdrop-blur-sm" onClick={() => setIsDemoNudgeOpen(false)}></div>
+            <div className={`relative w-full max-w-sm p-6 rounded-[2rem] shadow-2xl animate-slide-up ${isDarkMode ? "bg-[#1E293B] border border-slate-700" : "bg-white border border-slate-100"}`}>
+              <div className="flex flex-col items-center text-center">
+                <div className={`w-16 h-16 rounded-full flex items-center justify-center p-0.5 border mb-4 shrink-0 ${isDarkMode ? "bg-slate-800 border-slate-700" : "bg-slate-50 border-slate-200"}`}>
+                  <img src="/login-logo.png" alt="Ledger Planner" className="w-full h-full object-cover rounded-full" />
+                </div>
+                <span className="px-3 py-1 rounded-full bg-emerald-500/15 text-[#10B981] text-[10px] font-black uppercase tracking-widest mb-2">
+                  Live Demo Preview
+                </span>
+                <h3 className={`text-lg font-black uppercase tracking-widest mb-2 ${isDarkMode ? "text-white" : "text-slate-900"}`}>
+                  Like What You See?
+                </h3>
+                <p className={`text-sm font-bold leading-relaxed mb-6 ${isDarkMode ? "text-slate-400" : "text-slate-500"}`}>
+                  You’re exploring Aaron’s live demo vault. Lock in your own private, zero-bank-sync financial command center in under 60 seconds.
+                </p>
+                <div className="flex flex-col gap-2.5 w-full">
+                  <button
+                    type="button"
+                    onClick={handleGoToPricing}
+                    className="w-full py-3.5 rounded-2xl font-black text-xs uppercase tracking-widest text-white bg-[#10B981] hover:bg-emerald-500 shadow-[0_8px_20px_rgba(16,185,129,0.35)] flex items-center justify-center gap-2 transition-transform active:scale-95"
+                  >
+                    Choose My Plan <ArrowRight size={15} strokeWidth={2.5} />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setIsDemoNudgeOpen(false)}
+                    className={`w-full py-3 rounded-2xl font-black text-[10px] uppercase tracking-widest transition-colors ${isDarkMode ? "bg-slate-800 text-slate-300 hover:bg-slate-700" : "bg-slate-100 text-slate-500 hover:bg-slate-200"}`}
+                  >
+                    Keep Exploring Demo
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
         )}
 
         {globalActionConfig.isOpen && (

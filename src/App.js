@@ -42,6 +42,19 @@ import InstallmentPromptModal from "./components/modals/InstallmentPromptModal";
 
 const SALES_CHECKOUT_URL = "https://ledgerplanner.com/#pricing";
 
+const parseLocalDateStr = (dateStr) => {
+  if (!dateStr || typeof dateStr !== "string") return null;
+  const parts = dateStr.split("-");
+  if (parts.length !== 3) return null;
+  const y = Number(parts[0]);
+  const m = Number(parts[1]);
+  const d = Number(parts[2]);
+  if (isNaN(y) || isNaN(m) || isNaN(d)) return null;
+  const parsed = new Date(y, m - 1, d);
+  parsed.setHours(0, 0, 0, 0);
+  return isNaN(parsed.getTime()) ? null : parsed;
+};
+
 function LedgerApp() {
   // 1. INITIATE THE BACKGROUND DATA PUMP
   useLedgerData();
@@ -64,11 +77,10 @@ function LedgerApp() {
   const [activeTab, setActiveTab] = useState("home");
   
   const [manualThemeOverride, setManualThemeOverride] = useState(false);
-  const [isScrolled, setIsScrolled] = useState(false);
   const scrollRef = useRef(null);
 
   // === DEMO CONVERSION ENGINE ===
-  const [demoActionCount, setDemoActionCount] = useState(0);
+  const [, setDemoActionCount] = useState(0);
   const [hasSeenDemoNudge, setHasSeenDemoNudge] = useState(false);
   const [isDemoNudgeOpen, setIsDemoNudgeOpen] = useState(false);
 
@@ -114,7 +126,7 @@ function LedgerApp() {
 
   // Modal Visibility Toggles
   const [isQabOpen, setIsQabOpen] = useState(false);
-  const [qabDrawerTab, setQabDrawerTab] = useState("bills");
+  const [qabDrawerTab] = useState("bills");
   const [isNotificationsOpen, setIsNotificationsOpen] = useState(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [initialSettingsView, setInitialSettingsView] = useState("main");
@@ -189,6 +201,7 @@ function LedgerApp() {
 
   const [showConfetti, setShowConfetti] = useState(false);
   const [confettiSeed, setConfettiSeed] = useState(0);
+  const confettiTimerRef = useRef(null);
   const [needsRefresh, setNeedsRefresh] = useState(false);
   const sessionMonth = useRef(new Date().getMonth());
 
@@ -199,10 +212,17 @@ function LedgerApp() {
   
   const triggerVictory = () => { 
     triggerHaptic([30, 50, 30]); 
+    if (confettiTimerRef.current) clearTimeout(confettiTimerRef.current);
     setConfettiSeed(prev => prev + 1);
     setShowConfetti(true); 
-    setTimeout(() => setShowConfetti(false), 5200);
+    confettiTimerRef.current = setTimeout(() => setShowConfetti(false), 5200);
   };
+
+  useEffect(() => {
+    return () => {
+      if (confettiTimerRef.current) clearTimeout(confettiTimerRef.current);
+    };
+  }, []);
 
   // Pre-calculate confetti paths once per celebration so background ticks never cause mid-air jumps
   const confettiPieces = useMemo(() => {
@@ -281,12 +301,18 @@ function LedgerApp() {
   // INTERCEPTED MODAL OPENERS
   const handleOpenQab = () => { if (!isOnline && !isDemoMode) { triggerOfflineLock(); return; } setIsQabOpen(true); };
   const handleOpenTransfer = () => { if (!isOnline && !isDemoMode) { triggerOfflineLock(); return; } setIsTransferOpen(true); };
+  const handleOpenCashOut = (val) => { if (val && !isOnline && !isDemoMode) { triggerOfflineLock(); return; } setIsCashOutOpen(val); };
   const handleOpenAddAccount = () => { if (!isOnline && !isDemoMode) { triggerOfflineLock(); return; } setIsAddAccountOpen(true); };
   const handleOpenAddGoal = () => { if (!isOnline && !isDemoMode) { triggerOfflineLock(); return; } setIsAddGoalOpen(true); };
   const handleOpenPaydaySetup = () => {
     if (!isOnline && !isDemoMode) { triggerOfflineLock(); return; }
     setEditPaydayConfig(paydayConfig);
     setIsPaydaySetupOpen(true);
+  };
+
+  const handleManualThemeChange = (nextDark) => {
+    setIsDarkMode(nextDark);
+    setManualThemeOverride(true);
   };
 
   const enablePushNotifications = async () => {
@@ -317,8 +343,6 @@ function LedgerApp() {
     }
   };
 
-  const handleScroll = (e) => { setIsScrolled(e.target.scrollTop > 20); };
-
   const changeTab = (tabId) => {
     triggerHaptic(20);
     setActiveTab(tabId);
@@ -341,39 +365,47 @@ function LedgerApp() {
   
   const savePaydayConfig = async () => {
     if (!isOnline && !isDemoMode) { triggerOfflineLock(); return; }
-    setPaydayConfig(editPaydayConfig);
-    if (!isDemoMode && user) { await setDoc(doc(db, "users", user.uid, "settings", "paydayConfig"), editPaydayConfig); }
-    setIsPaydaySetupOpen(false); 
-    triggerVictory();
-    registerDemoAction();
+    try {
+      setPaydayConfig(editPaydayConfig);
+      if (!isDemoMode && user) {
+        await setDoc(doc(db, "users", user.uid, "settings", "paydayConfig"), editPaydayConfig);
+      }
+      setIsPaydaySetupOpen(false);
+      triggerVictory();
+      registerDemoAction();
+    } catch (error) {
+      console.error("Error saving payday config:", error);
+    }
   };
 
   const calculatePaydayGroup = (dateString) => {
-    if (!dateString) return "Unscheduled";
-    const billDate = new Date(dateString);
-    if (isNaN(billDate.getTime())) return "Unscheduled";
+    const localBillDate = parseLocalDateStr(dateString);
+    if (!localBillDate) return "Unscheduled";
 
-    const todayLocal = new Date(); todayLocal.setHours(0, 0, 0, 0);
-    const localBillDate = new Date(billDate.getUTCFullYear(), billDate.getUTCMonth(), billDate.getUTCDate());
-    if (localBillDate < todayLocal || localBillDate.getTime() === todayLocal.getTime()) return "Due Now";
+    const todayLocal = new Date();
+    todayLocal.setHours(0, 0, 0, 0);
+    if (localBillDate <= todayLocal) return "Due Now";
+
     const activePaydays = [];
     for (let i = 1; i <= 5; i++) {
       const pdId = `Payday ${i}`;
       if (paydayConfig && paydayConfig[pdId] && paydayConfig[pdId].date) {
-        const d = new Date(paydayConfig[pdId].date);
-        if (!isNaN(d.getTime())) activePaydays.push({ id: pdId, date: d });
+        const d = parseLocalDateStr(paydayConfig[pdId].date);
+        if (d) activePaydays.push({ id: pdId, date: d });
       }
     }
     if (activePaydays.length === 0) return "Unscheduled";
+
     activePaydays.sort((a, b) => a.date - b.date);
     const lastPayday = activePaydays[activePaydays.length - 1].date;
     const horizonDate = new Date(lastPayday);
     horizonDate.setDate(horizonDate.getDate() + 7);
     if (localBillDate > horizonDate) return "Unscheduled";
-    if (billDate < activePaydays[0].date) return activePaydays[0].id;
+
+    if (localBillDate < activePaydays[0].date) return activePaydays[0].id;
     let assignedPd = activePaydays[0].id;
     for (let i = 0; i < activePaydays.length; i++) {
-      if (billDate >= activePaydays[i].date) assignedPd = activePaydays[i].id;
+      if (localBillDate >= activePaydays[i].date) assignedPd = activePaydays[i].id;
       else break;
     }
     return assignedPd;
@@ -385,57 +417,60 @@ function LedgerApp() {
     
     const bill = bills.find(b => b.id === installmentPromptConfig.billId);
     const targetAcc = accounts.find(a => a.id === installmentPromptConfig.accountId);
-    if(!bill || !targetAcc) return;
+    if (!bill || !targetAcc) return;
     
-    const dateObj = new Date(installmentPromptConfig.nextDate);
-    if (isNaN(dateObj.getTime())) return;
+    const dateObj = parseLocalDateStr(installmentPromptConfig.nextDate);
+    if (!dateObj) return;
 
-    const sortableDay = dateObj.getUTCDate();
-    const displayDate = dateObj.toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
+    const sortableDay = dateObj.getDate();
+    const displayDate = dateObj.toLocaleDateString("en-US", { month: "short", day: "numeric" });
     const newPayday = calculatePaydayGroup(installmentPromptConfig.nextDate);
     
     const amountToPay = installmentPromptConfig.amountToPay || 0;
     const newPaidAmt = (bill.paidAmount || 0) + amountToPay;
 
-    // Determine the next cycle's scheduled amount
     const parsedNextAmount = parseFloat(installmentPromptConfig.nextAmountDue);
     const finalNextAmount = (!isNaN(parsedNextAmount) && parsedNextAmount >= 0) ? parsedNextAmount : (bill.amount || 0);
     
     const now = new Date();
     const autoTimeStamp = `${now.toLocaleDateString("en-US", { month: "short", day: "numeric" })}, ${now.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })}`;
 
-    if (isDemoMode) {
-      const txId = `tx_demo_${Date.now()}`;
-      setTransactions([{ id: txId, name: bill.name || "Bill", icon: bill.icon || "🧾", amount: amountToPay, date: autoTimeStamp, type: "Expense", category: bill.category || "Bill Payment", accountId: targetAcc.id, isBillPayment: true }, ...transactions]);
-      setAccounts(accounts.map(a => a.id === targetAcc.id ? { ...a, balance: (a.balance || 0) - amountToPay } : a));
-      
-      setBills(bills.map(b => b.id === bill.id ? { 
-        ...b, 
-        rawDate: installmentPromptConfig.nextDate, 
-        date: sortableDay, 
-        fullDate: displayDate, 
-        payday: newPayday, 
-        isOverdue: false, 
-        paidAmount: newPaidAmt, 
-        amount: finalNextAmount
-      } : b));
-    } else {
-      const txRef = await addDoc(collection(db, "users", user.uid, "transactions"), { name: bill.name || "Bill", icon: bill.icon || "🧾", amount: amountToPay, date: autoTimeStamp, type: "Expense", category: bill.category || "Bill Payment", accountId: targetAcc.id, isBillPayment: true, createdAt: serverTimestamp() });
-      await updateDoc(doc(db, "users", user.uid, "accounts", targetAcc.id), { balance: (targetAcc.balance || 0) - amountToPay });
-      
-      await updateDoc(doc(db, "users", user.uid, "bills", bill.id), { 
-        rawDate: installmentPromptConfig.nextDate, 
-        date: sortableDay, 
-        fullDate: displayDate, 
-        payday: newPayday, 
-        isOverdue: false, 
-        paidAmount: newPaidAmt, 
-        amount: finalNextAmount
-      });
+    try {
+      if (isDemoMode) {
+        const txId = `tx_demo_${Date.now()}`;
+        setTransactions([{ id: txId, name: bill.name || "Bill", icon: bill.icon || "🧾", amount: amountToPay, date: autoTimeStamp, type: "Expense", category: bill.category || "Bill Payment", accountId: targetAcc.id, isBillPayment: true }, ...transactions]);
+        setAccounts(accounts.map(a => a.id === targetAcc.id ? { ...a, balance: (a.balance || 0) - amountToPay } : a));
+        
+        setBills(bills.map(b => b.id === bill.id ? { 
+          ...b, 
+          rawDate: installmentPromptConfig.nextDate, 
+          date: sortableDay, 
+          fullDate: displayDate, 
+          payday: newPayday, 
+          isOverdue: false, 
+          paidAmount: newPaidAmt, 
+          amount: finalNextAmount
+        } : b));
+      } else {
+        await addDoc(collection(db, "users", user.uid, "transactions"), { name: bill.name || "Bill", icon: bill.icon || "🧾", amount: amountToPay, date: autoTimeStamp, type: "Expense", category: bill.category || "Bill Payment", accountId: targetAcc.id, isBillPayment: true, createdAt: serverTimestamp() });
+        await updateDoc(doc(db, "users", user.uid, "accounts", targetAcc.id), { balance: (targetAcc.balance || 0) - amountToPay });
+        
+        await updateDoc(doc(db, "users", user.uid, "bills", bill.id), { 
+          rawDate: installmentPromptConfig.nextDate, 
+          date: sortableDay, 
+          fullDate: displayDate, 
+          payday: newPayday, 
+          isOverdue: false, 
+          paidAmount: newPaidAmt, 
+          amount: finalNextAmount
+        });
+      }
+      triggerVictory(); 
+      registerDemoAction();
+      setInstallmentPromptConfig({ isOpen: false, billId: null, nextDate: "", amountToPay: 0, nextAmountDue: "", accountId: "" });
+    } catch (error) {
+      console.error("Error saving next installment:", error);
     }
-    triggerVictory(); 
-    registerDemoAction();
-    setInstallmentPromptConfig({ isOpen: false, billId: null, nextDate: "", amountToPay: 0, nextAmountDue: "", accountId: "" });
   };
 
   const executeUndoBillPayment = async (bill) => {
@@ -447,16 +482,20 @@ function LedgerApp() {
     let newPaidAmount = bill.paidAmount || 0;
     if (bill.isInstallment) newPaidAmount = Math.max(0, (bill.paidAmount || 0) - exactRefundAmount);
 
-    if (isDemoMode) {
-      setBills(bills.map(b => b.id === bill.id ? { ...b, isPaid: false, paidAmount: newPaidAmount, paidFromAccountId: null, linkedTxId: null, settledDate: null } : b));
-      if (targetAcc) setAccounts(accounts.map(a => a.id === targetAcc.id ? { ...a, balance: a.balance + exactRefundAmount } : a));
-      if (bill.linkedTxId) setTransactions(transactions.filter(t => t.id !== bill.linkedTxId));
-    } else {
-      await updateDoc(doc(db, "users", user.uid, "bills", bill.id), { isPaid: false, paidAmount: newPaidAmount, paidFromAccountId: null, linkedTxId: null, settledDate: null });
-      if (targetAcc) await updateDoc(doc(db, "users", user.uid, "accounts", targetAcc.id), { balance: targetAcc.balance + exactRefundAmount });
-      if (bill.linkedTxId) await deleteDoc(doc(db, "users", user.uid, "transactions", bill.linkedTxId));
+    try {
+      if (isDemoMode) {
+        setBills(bills.map(b => b.id === bill.id ? { ...b, isPaid: false, paidAmount: newPaidAmount, paidFromAccountId: null, linkedTxId: null, settledDate: null } : b));
+        if (targetAcc) setAccounts(accounts.map(a => a.id === targetAcc.id ? { ...a, balance: a.balance + exactRefundAmount } : a));
+        if (bill.linkedTxId) setTransactions(transactions.filter(t => t.id !== bill.linkedTxId));
+      } else {
+        await updateDoc(doc(db, "users", user.uid, "bills", bill.id), { isPaid: false, paidAmount: newPaidAmount, paidFromAccountId: null, linkedTxId: null, settledDate: null });
+        if (targetAcc) await updateDoc(doc(db, "users", user.uid, "accounts", targetAcc.id), { balance: targetAcc.balance + exactRefundAmount });
+        if (bill.linkedTxId) await deleteDoc(doc(db, "users", user.uid, "transactions", bill.linkedTxId));
+      }
+      triggerHaptic(50);
+    } catch (error) {
+      console.error("Error undoing bill payment:", error);
     }
-    triggerHaptic(50);
   };
 
   const handleBillClick = async (id) => {
@@ -475,14 +514,20 @@ function LedgerApp() {
       );
       return;
     }
-    setPaymentModalConfig({ isOpen: true, billId: id, accountId: accounts.find(a => !a.isGoal && (a.type === "Checking" || a.type === "Cash"))?.id || (accounts[0]?.id || ""), isPayInFull: false });
+    const defaultCheckingOrCash = accounts.find(a => !a.isGoal && !a.isArchived && (a.type === "Checking" || a.type === "Cash"));
+    setPaymentModalConfig({
+      isOpen: true,
+      billId: id,
+      accountId: defaultCheckingOrCash?.id || "",
+      isPayInFull: false
+    });
   };
 
   const confirmPaymentRoute = async () => {
     if (!isOnline && !isDemoMode) { triggerOfflineLock(); return; }
     const bill = bills.find(b => b.id === paymentModalConfig.billId);
     let targetAcc = accounts.find(a => a.id === paymentModalConfig.accountId);
-    if (!targetAcc) targetAcc = accounts.find(a => !a.isGoal && (a.type === "Checking" || a.type === "Cash")) || accounts[0];
+    if (!targetAcc) targetAcc = accounts.find(a => !a.isGoal && !a.isArchived && (a.type === "Checking" || a.type === "Cash"));
 
     if (!bill || !targetAcc) return;
     const now = new Date();
@@ -532,31 +577,35 @@ function LedgerApp() {
       }
     };
 
-    if (isDemoMode) {
-      const txId = `tx_demo_${Date.now()}`;
-      setTransactions([{ id: txId, name: bill.name || "Bill", icon: bill.icon || "🧾", amount: amountToPay, date: autoTimeStamp, type: "Expense", category: bill.category || "Bill Payment", accountId: targetAcc.id, isBillPayment: true }, ...transactions]);
-      setAccounts(accounts.map(a => a.id === targetAcc.id ? { ...a, balance: (a.balance || 0) - amountToPay } : a));
-      
-      if (bill.isInstallment) {
-        const newPaidAmt = (bill.paidAmount || 0) + amountToPay;
-        setBills(bills.map(b => b.id === bill.id ? { ...b, isPaid: true, paidAmount: newPaidAmt, paidFromAccountId: targetAcc.id, linkedTxId: txId, settledDate: settledDateStamp } : b));
+    try {
+      if (isDemoMode) {
+        const txId = `tx_demo_${Date.now()}`;
+        setTransactions([{ id: txId, name: bill.name || "Bill", icon: bill.icon || "🧾", amount: amountToPay, date: autoTimeStamp, type: "Expense", category: bill.category || "Bill Payment", accountId: targetAcc.id, isBillPayment: true }, ...transactions]);
+        setAccounts(accounts.map(a => a.id === targetAcc.id ? { ...a, balance: (a.balance || 0) - amountToPay } : a));
+        
+        if (bill.isInstallment) {
+          const newPaidAmt = (bill.paidAmount || 0) + amountToPay;
+          setBills(bills.map(b => b.id === bill.id ? { ...b, isPaid: true, paidAmount: newPaidAmt, paidFromAccountId: targetAcc.id, linkedTxId: txId, settledDate: settledDateStamp } : b));
+        } else {
+          setBills(bills.map(b => b.id === bill.id ? { ...b, isPaid: true, paidAmount: 0, paidFromAccountId: targetAcc.id, linkedTxId: txId, settledDate: settledDateStamp } : b));
+        }
+        setPaymentModalConfig({ isOpen: false, billId: null, accountId: "", isPayInFull: false });
+        celebrateInstallmentPayoff();
       } else {
-        setBills(bills.map(b => b.id === bill.id ? { ...b, isPaid: true, paidAmount: 0, paidFromAccountId: targetAcc.id, linkedTxId: txId, settledDate: settledDateStamp } : b));
+        const txRef = await addDoc(collection(db, "users", user.uid, "transactions"), { name: bill.name || "Bill", icon: bill.icon || "🧾", amount: amountToPay, date: autoTimeStamp, type: "Expense", category: bill.category || "Bill Payment", accountId: targetAcc.id, isBillPayment: true, createdAt: serverTimestamp() });
+        await updateDoc(doc(db, "users", user.uid, "accounts", targetAcc.id), { balance: (targetAcc.balance || 0) - amountToPay });
+        
+        if (bill.isInstallment) {
+          const newPaidAmt = (bill.paidAmount || 0) + amountToPay;
+          await updateDoc(doc(db, "users", user.uid, "bills", bill.id), { isPaid: true, paidAmount: newPaidAmt, paidFromAccountId: targetAcc.id, linkedTxId: txRef.id, settledDate: settledDateStamp });
+        } else {
+          await updateDoc(doc(db, "users", user.uid, "bills", bill.id), { isPaid: true, paidAmount: 0, paidFromAccountId: targetAcc.id, linkedTxId: txRef.id, settledDate: settledDateStamp });
+        }
+        setPaymentModalConfig({ isOpen: false, billId: null, accountId: "", isPayInFull: false });
+        celebrateInstallmentPayoff();
       }
-      setPaymentModalConfig({ isOpen: false, billId: null, accountId: "", isPayInFull: false });
-      celebrateInstallmentPayoff();
-    } else {
-      const txRef = await addDoc(collection(db, "users", user.uid, "transactions"), { name: bill.name || "Bill", icon: bill.icon || "🧾", amount: amountToPay, date: autoTimeStamp, type: "Expense", category: bill.category || "Bill Payment", accountId: targetAcc.id, isBillPayment: true, createdAt: serverTimestamp() });
-      await updateDoc(doc(db, "users", user.uid, "accounts", targetAcc.id), { balance: (targetAcc.balance || 0) - amountToPay });
-      
-      if (bill.isInstallment) {
-        const newPaidAmt = (bill.paidAmount || 0) + amountToPay;
-        await updateDoc(doc(db, "users", user.uid, "bills", bill.id), { isPaid: true, paidAmount: newPaidAmt, paidFromAccountId: targetAcc.id, linkedTxId: txRef.id, settledDate: settledDateStamp });
-      } else {
-        await updateDoc(doc(db, "users", user.uid, "bills", bill.id), { isPaid: true, paidAmount: 0, paidFromAccountId: targetAcc.id, linkedTxId: txRef.id, settledDate: settledDateStamp });
-      }
-      setPaymentModalConfig({ isOpen: false, billId: null, accountId: "", isPayInFull: false });
-      celebrateInstallmentPayoff();
+    } catch (error) {
+      console.error("Error confirming payment:", error);
     }
   };
 
@@ -571,7 +620,7 @@ function LedgerApp() {
     const oldAmount = parseFloat(selectedEntry.amount) || 0;
     const amountDelta = newAmount - oldAmount;
     const updatePayload = {
-      name: editEntryData.name || selectedEntry.name || "Unnamed",
+      name: (editEntryData.name || selectedEntry.name || "Unnamed").trim(),
       amount: newAmount,
       category: editEntryData.category || selectedEntry.category || "Other",
       icon: editEntryData.icon || selectedEntry.icon || "🧾"
@@ -579,19 +628,24 @@ function LedgerApp() {
 
     if (!isTransaction) {
       if (editEntryData.rawDate && editEntryData.rawDate !== selectedEntry.rawDate) {
-          const dateObj = new Date(editEntryData.rawDate);
+        const localBillDate = parseLocalDateStr(editEntryData.rawDate);
+        if (localBillDate) {
           updatePayload.rawDate = editEntryData.rawDate;
-          updatePayload.date = dateObj.getUTCDate();
-          updatePayload.fullDate = dateObj.toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
+          updatePayload.date = localBillDate.getDate();
+          updatePayload.fullDate = localBillDate.toLocaleDateString("en-US", { month: "short", day: "numeric" });
           updatePayload.payday = calculatePaydayGroup(editEntryData.rawDate);
-          const todayLocal = new Date(); todayLocal.setHours(0, 0, 0, 0);
-          const localBillDate = new Date(dateObj.getUTCFullYear(), dateObj.getUTCMonth(), dateObj.getUTCDate());
+          const todayLocal = new Date();
+          todayLocal.setHours(0, 0, 0, 0);
           updatePayload.isOverdue = localBillDate < todayLocal;
           if (localBillDate.getTime() === todayLocal.getTime()) updatePayload.payday = "Due Now";
+        }
       }
 
-      updatePayload.hasReminder = editEntryData.hasReminder !== undefined ? editEntryData.hasReminder : true;
-      updatePayload.reminderDays = editEntryData.hasReminder ? (Number(editEntryData.reminderDays) || 2) : 0;
+      const reminderActive = editEntryData.hasReminder !== false;
+      updatePayload.hasReminder = reminderActive;
+      updatePayload.reminderDays = reminderActive
+        ? (editEntryData.reminderDays !== undefined ? Number(editEntryData.reminderDays) : 2)
+        : 0;
 
       updatePayload.isRecurring = editEntryData.isRecurring || false;
       updatePayload.isInstallment = editEntryData.isInstallment || false;
@@ -604,32 +658,37 @@ function LedgerApp() {
       }
     }
 
-    if (isDemoMode) {
-      if (colName === "bills") {
-        setBills(bills.map(b => b.id === selectedEntry.id ? { ...b, ...updatePayload } : b));
+    try {
+      if (isDemoMode) {
+        if (colName === "bills") {
+          setBills(bills.map(b => b.id === selectedEntry.id ? { ...b, ...updatePayload } : b));
+        } else {
+          setTransactions(transactions.map(t => t.id === selectedEntry.id ? { ...t, ...updatePayload } : t));
+          if (selectedEntry.accountId && amountDelta !== 0) {
+            const isIncome = selectedEntry.type === "Income";
+            const balanceChange = isIncome ? amountDelta : -amountDelta;
+            setAccounts(accounts.map(a => a.id === selectedEntry.accountId ? { ...a, balance: (a.balance || 0) + balanceChange } : a));
+          }
+        }
       } else {
-        setTransactions(transactions.map(t => t.id === selectedEntry.id ? { ...t, ...updatePayload } : t));
-        if (selectedEntry.accountId && amountDelta !== 0) {
-           const isIncome = selectedEntry.type === "Income";
-           const balanceChange = isIncome ? amountDelta : -amountDelta;
-           setAccounts(accounts.map(a => a.id === selectedEntry.accountId ? { ...a, balance: (a.balance || 0) + balanceChange } : a));
+        await updateDoc(doc(db, "users", user.uid, colName, selectedEntry.id), updatePayload);
+        if (isTransaction && selectedEntry.accountId && amountDelta !== 0) {
+          const targetAcc = accounts.find(a => a.id === selectedEntry.accountId);
+          if (targetAcc) {
+            const isIncome = selectedEntry.type === "Income";
+            const balanceChange = isIncome ? amountDelta : -amountDelta;
+            await updateDoc(doc(db, "users", user.uid, "accounts", targetAcc.id), { balance: (targetAcc.balance || 0) + balanceChange });
+          }
         }
       }
-    } else {
-      await updateDoc(doc(db, "users", user.uid, colName, selectedEntry.id), updatePayload);
-      if (isTransaction && selectedEntry.accountId && amountDelta !== 0) {
-        const targetAcc = accounts.find(a => a.id === selectedEntry.accountId);
-        if (targetAcc) {
-          const isIncome = selectedEntry.type === "Income";
-          const balanceChange = isIncome ? amountDelta : -amountDelta;
-          await updateDoc(doc(db, "users", user.uid, "accounts", targetAcc.id), { balance: (targetAcc.balance || 0) + balanceChange });
-        }
-      }
-    }
 
-    setSelectedEntry({ ...selectedEntry, ...updatePayload });
-    setIsEditingEntry(false); triggerVictory();
-    registerDemoAction();
+      setSelectedEntry({ ...selectedEntry, ...updatePayload });
+      setIsEditingEntry(false);
+      triggerVictory();
+      registerDemoAction();
+    } catch (error) {
+      console.error("Error saving entry edit:", error);
+    }
   };
 
   const handleAddTodo = async (e, emojiPayload = "📝") => {
@@ -674,11 +733,15 @@ function LedgerApp() {
     const todo = todos.find(t => t.id === todoId);
     if (!todo) return;
 
-    if (isDemoMode) {
-      setTodos(prev => prev.map(t => t.id === todoId ? { ...t, isCompleted: !t.isCompleted } : t));
-    } else {
-      if (!user) return;
-      await updateDoc(doc(db, "users", user.uid, "todos", todoId), { isCompleted: !todo.isCompleted });
+    try {
+      if (isDemoMode) {
+        setTodos(prev => prev.map(t => t.id === todoId ? { ...t, isCompleted: !t.isCompleted } : t));
+      } else {
+        if (!user) return;
+        await updateDoc(doc(db, "users", user.uid, "todos", todoId), { isCompleted: !todo.isCompleted });
+      }
+    } catch (error) {
+      console.error("Error toggling todo status:", error);
     }
   };
 
@@ -690,14 +753,18 @@ function LedgerApp() {
       "Delete All",
       true,
       async () => {
-        if (isDemoMode) {
-          setTodos(todos.filter(t => !t.isCompleted));
+        try {
+          if (isDemoMode) {
+            setTodos(todos.filter(t => !t.isCompleted));
+            triggerHaptic(50);
+            return;
+          }
+          const completedTasks = todos.filter(t => t.isCompleted);
+          await Promise.all(completedTasks.map(t => deleteDoc(doc(db, "users", user.uid, "todos", t.id))));
           triggerHaptic(50);
-          return;
+        } catch (error) {
+          console.error("Error clearing completed todos:", error);
         }
-        const completedTasks = todos.filter(t => t.isCompleted);
-        for (const t of completedTasks) await deleteDoc(doc(db, "users", user.uid, "todos", t.id));
-        triggerHaptic(50);
       }
     );
   };
@@ -771,20 +838,45 @@ function LedgerApp() {
     if (!isOnline && !isDemoMode) { triggerOfflineLock(); return; }
     if (isDemoMode) return;
     openGlobalAction("Start New Month", "Advance active tracking timelines. This will archive completed bills.", "Start Over", true, async () => {
-      const completedBills = bills.filter(b => b.isPaid && !b.isRecurring);
-      for (const b of completedBills) await updateDoc(doc(db, "users", user.uid, "bills", b.id), { isArchived: true });
-      const recurringBills = bills.filter(b => b.isRecurring);
-      for (const b of recurringBills) {
-        if (b.rawDate) {
-          const d = new Date(b.rawDate);
-          d.setUTCMonth(d.getUTCMonth() + 1);
-          const nextDate = `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}-${String(d.getUTCDate()).padStart(2, "0")}`;
-          await updateDoc(doc(db, "users", user.uid, "bills", b.id), { 
-            rawDate: nextDate, date: d.getUTCDate(), fullDate: d.toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" }), isPaid: false, paidAmount: b.isInstallment ? b.paidAmount : 0, settledDate: null
-          });
+      try {
+        const completedBills = bills.filter(b => b.isPaid && !b.isRecurring);
+        await Promise.all(
+          completedBills.map(b => updateDoc(doc(db, "users", user.uid, "bills", b.id), { isArchived: true }))
+        );
+
+        const recurringBills = bills.filter(b => b.isRecurring);
+        const rolloverPromises = [];
+        for (const b of recurringBills) {
+          if (b.rawDate) {
+            const parts = b.rawDate.split("-");
+            if (parts.length === 3) {
+              const year = Number(parts[0]);
+              const monthIndex = Number(parts[1]) - 1;
+              const originalDay = Number(parts[2]);
+              const targetMonthIndex = monthIndex + 1;
+              const maxDaysInTargetMonth = new Date(year, targetMonthIndex + 1, 0).getDate();
+              const clampedDay = Math.min(originalDay, maxDaysInTargetMonth);
+              const nextDateObj = new Date(year, targetMonthIndex, clampedDay);
+              const nextDate = `${nextDateObj.getFullYear()}-${String(nextDateObj.getMonth() + 1).padStart(2, "0")}-${String(nextDateObj.getDate()).padStart(2, "0")}`;
+
+              rolloverPromises.push(
+                updateDoc(doc(db, "users", user.uid, "bills", b.id), {
+                  rawDate: nextDate,
+                  date: nextDateObj.getDate(),
+                  fullDate: nextDateObj.toLocaleDateString("en-US", { month: "short", day: "numeric" }),
+                  isPaid: false,
+                  paidAmount: b.isInstallment ? b.paidAmount : 0,
+                  settledDate: null
+                })
+              );
+            }
+          }
         }
+        await Promise.all(rolloverPromises);
+        triggerVictory();
+      } catch (error) {
+        console.error("Error rolling over month:", error);
       }
-      triggerVictory();
     });
   };
 
@@ -965,12 +1057,11 @@ function LedgerApp() {
     let currentPayday = bill.payday;
     let isOverdue = bill.isOverdue || false;
     if (bill.rawDate && !bill.isPaid) {
-      const bDate = new Date(bill.rawDate);
-      if (!isNaN(bDate.getTime())) {
-          const localBDate = new Date(bDate.getUTCFullYear(), bDate.getUTCMonth(), bDate.getUTCDate());
-          if (localBDate < todayForDynamic) { currentPayday = "Due Now"; isOverdue = true; } 
-          else if (localBDate.getTime() === todayForDynamic.getTime()) { currentPayday = "Due Now"; isOverdue = false; } 
-          else { currentPayday = calculatePaydayGroup(bill.rawDate); isOverdue = false; }
+      const localBDate = parseLocalDateStr(bill.rawDate);
+      if (localBDate) {
+        if (localBDate < todayForDynamic) { currentPayday = "Due Now"; isOverdue = true; } 
+        else if (localBDate.getTime() === todayForDynamic.getTime()) { currentPayday = "Due Now"; isOverdue = false; } 
+        else { currentPayday = calculatePaydayGroup(bill.rawDate); isOverdue = false; }
       }
     }
     return { ...bill, payday: currentPayday || "Unscheduled", isOverdue: isOverdue };
@@ -1017,7 +1108,7 @@ function LedgerApp() {
       <header className={`px-6 pt-10 pb-5 shadow-[0_8px_30px_rgb(0,0,0,0.04)] relative overflow-hidden mb-8 z-30 rounded-b-[3rem] ${isDarkMode ? "bg-[#1E293B]" : "bg-white"}`}>
         <div className="flex justify-between items-center mb-6 relative z-30 h-10">
           <div className="flex items-center gap-2">
-            <button onClick={() => { setIsDarkMode(!isDarkMode); setManualThemeOverride(true); triggerHaptic(20); }} className={`w-10 h-10 rounded-full flex items-center justify-center border transition-colors shadow-sm ${isDarkMode ? "bg-slate-800 border-slate-700 text-slate-300 hover:text-[#1877F2]" : "bg-white border-slate-100 text-slate-400 hover:text-[#1877F2]"}`}>
+            <button onClick={() => { handleManualThemeChange(!isDarkMode); triggerHaptic(20); }} className={`w-10 h-10 rounded-full flex items-center justify-center border transition-colors shadow-sm ${isDarkMode ? "bg-slate-800 border-slate-700 text-slate-300 hover:text-[#1877F2]" : "bg-white border-slate-100 text-slate-400 hover:text-[#1877F2]"}`}>
               {isDarkMode ? <Sun size={18} /> : <Moon size={18} />}
             </button>
             <button onClick={() => setIsNotificationsOpen(true)} className={`relative w-10 h-10 rounded-full flex items-center justify-center border transition-colors shadow-sm ${isDarkMode ? "bg-slate-800 border-slate-700 text-slate-300" : "bg-white border-slate-100 text-slate-400"}`} style={{ color: isNotificationsOpen ? signatureColor : undefined }}>
@@ -1129,7 +1220,7 @@ function LedgerApp() {
             </div>
           ) : null}
 
-          <div className="flex-1 min-h-0 overflow-y-auto hide-scrollbar pb-32" ref={scrollRef} onScroll={handleScroll}>
+          <div className="flex-1 min-h-0 overflow-y-auto hide-scrollbar pb-32" ref={scrollRef}>
             {activeTab === "home" && (
               <Dashboard 
                 userName={userNameDisplay} 
@@ -1167,7 +1258,7 @@ function LedgerApp() {
                 renderHeroShell={renderHeroShell} 
                 isDemoMode={isDemoMode} 
                 triggerCelebration={triggerVictory} 
-                setIsCashOutOpen={setIsCashOutOpen} 
+                setIsCashOutOpen={handleOpenCashOut} 
                 setCashOutGoal={setCashOutGoal} 
                 signatureColor={signatureColor} 
               />
@@ -1306,7 +1397,7 @@ function LedgerApp() {
           isDemoMode={isDemoMode}
         />}
         
-        <TransferEngine isTransferOpen={isTransferOpen} setIsTransferOpen={setIsTransferOpen} isCashOutOpen={isCashOutOpen} setIsCashOutOpen={setIsCashOutOpen} cashOutGoal={cashOutGoal} setCashOutGoal={setCashOutGoal} triggerHaptic={triggerHaptic} triggerVictory={triggerVictory} />
+        <TransferEngine isTransferOpen={isTransferOpen} setIsTransferOpen={setIsTransferOpen} isCashOutOpen={isCashOutOpen} setIsCashOutOpen={handleOpenCashOut} cashOutGoal={cashOutGoal} setCashOutGoal={setCashOutGoal} triggerHaptic={triggerHaptic} triggerVictory={triggerVictory} />
         
         <AccountBuilder 
           isAddAccountOpen={isAddAccountOpen} 
@@ -1375,6 +1466,7 @@ function LedgerApp() {
           signatureColor={signatureColor}
           currencySymbol={currencySymbol}
           isDarkMode={isDarkMode}
+          isDemoMode={isDemoMode}
         />
 
         {isSettingsOpen && (
@@ -1382,7 +1474,7 @@ function LedgerApp() {
             userName={userNameDisplay} 
             user={user} 
             isDarkMode={isDarkMode} 
-            setIsDarkMode={setIsDarkMode} 
+            setIsDarkMode={handleManualThemeChange} 
             setIsSettingsOpen={(val) => {
               setIsSettingsOpen(val);
               if (!val) setInitialSettingsView("main");

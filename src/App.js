@@ -975,7 +975,10 @@ function LedgerApp() {
   const currentLiveBalance = accounts.filter(a => !a.isGoal && (a.type === "Checking" || a.type === "Cash")).reduce((sum, acc) => sum + (acc.balance || 0), 0);
 
   const renderHeroShell = (title, graphicContent) => {
-    const constellationBadgeRoute = dynamicBills.some(b => !b.isPaid && (b.isOverdue || b.payday === "Due Now"));
+    const hasUrgentRedAlert =
+      dynamicBills.some((b) => !b.isPaid && (b.isOverdue || b.payday === "Due Now")) ||
+      (!isPushEnabled && !isDemoMode);
+    const hasUnreadGoldBriefing = Boolean(hasUnreadBriefing);
 
     return (
       <header className={`px-6 pt-12 pb-5 shadow-[0_8px_30px_rgb(0,0,0,0.04)] relative overflow-hidden mb-8 z-30 rounded-b-[3rem] ${isDarkMode ? "bg-[#1E293B]" : "bg-white"}`}>
@@ -993,9 +996,11 @@ function LedgerApp() {
             </button>
             <button onClick={() => setIsNotificationsOpen(true)} className={`relative w-10 h-10 rounded-full flex items-center justify-center border transition-colors shadow-sm ${isDarkMode ? "bg-slate-800 border-slate-700 text-slate-300" : "bg-white border-slate-100 text-slate-400"}`} style={{ color: isNotificationsOpen ? signatureColor : undefined }}>
               <Bell size={18} />
-              {(constellationBadgeRoute || hasUnreadBriefing || (!isPushEnabled && !isDemoMode)) && (
-                <span className="absolute top-0 right-0 w-2.5 h-2.5 rounded-full border-[1.5px] animate-pulse bg-red-500 border-red-500"></span>
-              )}
+              {hasUrgentRedAlert ? (
+                <span className="absolute top-0 right-0 w-2.5 h-2.5 rounded-full border-[1.5px] animate-pulse bg-red-500 border-red-500 shadow-[0_0_8px_rgba(239,68,68,0.85)]"></span>
+              ) : hasUnreadGoldBriefing ? (
+                <span className="absolute top-0 right-0 w-2.5 h-2.5 rounded-full border-[1.5px] animate-pulse bg-[#FBBF24] border-[#D97706] shadow-[0_0_10px_rgba(251,191,36,0.95)]"></span>
+              ) : null}
             </button>
           </div>
 

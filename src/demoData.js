@@ -71,7 +71,7 @@ export const demoPaydayConfig = {
 };
 
 // ==========================================
-// 3. EVERGREEN BILLS & PLANS (6 RECENTLY PAID / 6 UPCOMING ACROSS LIVE SCHEDULE)
+// 3. EVERGREEN BILLS & PLANS (6 PAID / 1 OVERDUE / 6 UPCOMING)
 // ==========================================
 const paidDate1 = getRelativeDate(-11);
 const paidDate2 = getRelativeDate(-9);
@@ -80,6 +80,7 @@ const paidDate4 = getRelativeDate(-5);
 const paidDate5 = getRelativeDate(-3);
 const paidDate6 = getRelativeDate(-1);
 
+const overdueDate1 = getRelativeDate(-2);  // Always 1 Past Due Bill (2 days ago)
 const upcomingDate1 = getRelativeDate(1);  // Always Due Tomorrow (triggers live reminder & AI spotlight)
 const upcomingDate2 = getRelativeDate(5);  // Routed to Payday 1
 const upcomingDate3 = getRelativeDate(8);  // Routed to Payday 1
@@ -181,25 +182,43 @@ const activeRollingBills = [
   },
   {
     id: "b6",
-    name: "Spotify & Netflix Bundle",
-    amount: 32.98,
+    name: "Spotify Duo",
+    amount: 16.99,
     isPaid: true,
     isOverdue: false,
     payday: "Payday 2",
     rawDate: toIsoDate(paidDate6),
     date: paidDate6.getDate(),
     fullDate: toDisplayDate(paidDate6),
-    icon: "🍿",
+    icon: "🎧",
     isRecurring: true,
     category: "Streaming (Netflix/Hulu)",
     hasReminder: false,
-    paidAmount: 32.98,
+    paidAmount: 16.99,
     linkedTxId: "tx_demo_stream",
     paidFromAccountId: "acc1",
     settledDate: toDisplayDate(paidDate6)
   },
 
-  // --- UPCOMING UNPAID BILLS (ALWAYS 0 OVERDUE, WITH 1 DUE TOMORROW) ---
+  // --- SINGLE GUARANTEED PAST DUE BILL (ALWAYS 1 OVERDUE) ---
+  {
+    id: "b13",
+    name: "Netflix Premium",
+    amount: 22.99,
+    isPaid: false,
+    isOverdue: true,
+    payday: "Due Now",
+    rawDate: toIsoDate(overdueDate1),
+    date: overdueDate1.getDate(),
+    fullDate: toDisplayDate(overdueDate1),
+    icon: "🍿",
+    isRecurring: true,
+    category: "Streaming (Netflix/Hulu)",
+    hasReminder: true,
+    reminderDays: 1
+  },
+
+  // --- UPCOMING UNPAID BILLS (WITH 1 DUE TOMORROW) ---
   {
     id: "b7",
     name: "AEP Ohio (Electric)",
@@ -425,7 +444,6 @@ historicalBills.forEach(hb => {
 });
 
 const todayDate = getRelativeDate(0);
-const yesterdayDate = getRelativeDate(-1);
 const twoDaysAgoDate = getRelativeDate(-2);
 const threeDaysAgoDate = getRelativeDate(-3);
 
@@ -471,12 +489,12 @@ export const demoTransactions = [
   // --- RECENT BLUE BILL OUTFLOW (YESTERDAY) ---
   {
     id: "tx_demo_stream",
-    name: "Spotify & Netflix Bundle",
-    amount: 32.98,
+    name: "Spotify Duo",
+    amount: 16.99,
     type: "Expense",
     date: `${toDisplayDate(paidDate6)}, 8:30 AM`,
     rawDate: toIsoMidday(paidDate6),
-    icon: "🍿",
+    icon: "🎧",
     category: "Streaming (Netflix/Hulu)",
     accountId: "acc1",
     isBillPayment: true

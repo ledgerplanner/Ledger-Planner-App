@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef, useMemo } from "react";
 import {
   Home, Wallet, Calendar as CalendarIcon, CreditCard, CheckSquare,
-  Bell, Moon, Sun, Plus, Settings as SettingsIcon, LogOut, AlertCircle, CheckCircle2, X, ArrowRight, Sparkles
+  Bell, Moon, Sun, Plus, Settings as SettingsIcon, LogOut, AlertCircle, CheckCircle2, X, ArrowRight
 } from "lucide-react";
 
 // === FIREBASE INITIALIZATION ===
@@ -1012,34 +1012,10 @@ function LedgerApp() {
       dynamicBills.some((b) => !b.isPaid && (b.isOverdue || b.payday === "Due Now")) ||
       (!isPushEnabled && !isDemoMode);
     const hasUnreadGoldBriefing = Boolean(hasUnreadBriefing);
-    const hasTopBanner = !isOnline || isDemoMode;
 
     return (
-      <header className={`px-6 ${hasTopBanner ? "pt-14" : "pt-12"} pb-5 shadow-[0_8px_30px_rgb(0,0,0,0.04)] relative overflow-hidden mb-8 z-30 rounded-b-[3rem] ${isDarkMode ? "bg-[#1E293B]" : "bg-white"}`}>
-        
-        {!isOnline ? (
-          <div className="absolute top-0 left-0 w-full bg-[#F97316] text-white text-[10px] font-black uppercase tracking-widest py-1.5 flex items-center justify-center gap-1.5 z-50 shadow-md animate-slide-up">
-            <AlertCircle size={12} strokeWidth={3} /> Connection Lost: Read-Only Mode
-          </div>
-        ) : isDemoMode ? (
-          <div className={`absolute top-0 left-0 w-full px-4 py-1.5 flex items-center justify-between gap-2 z-50 border-b ${isDarkMode ? "bg-[#0F172A]/95 border-slate-800 text-slate-300" : "bg-slate-900 border-slate-800 text-white"}`}>
-            <div className="flex items-center gap-1.5 min-w-0">
-              <span className="w-2 h-2 rounded-full bg-[#10B981] animate-pulse shrink-0"></span>
-              <span className="text-[10px] font-black uppercase tracking-widest truncate">
-                Live Demo <span className="hidden sm:inline text-slate-400 font-bold">• Resets on refresh</span>
-              </span>
-            </div>
-            <button
-              type="button"
-              onClick={handleGoToPricing}
-              className="px-3 py-1 rounded-full bg-[#10B981] hover:bg-emerald-500 text-white text-[10px] font-black uppercase tracking-widest flex items-center gap-1 shadow-[0_0_12px_rgba(16,185,129,0.5)] transition-transform active:scale-95 shrink-0"
-            >
-              Get Full Access <ArrowRight size={11} strokeWidth={3} />
-            </button>
-          </div>
-        ) : null}
-
-        <div className={`flex justify-between items-center mb-6 relative z-30 h-10 ${hasTopBanner ? "mt-2" : ""}`}>
+      <header className={`px-6 pt-10 pb-5 shadow-[0_8px_30px_rgb(0,0,0,0.04)] relative overflow-hidden mb-8 z-30 rounded-b-[3rem] ${isDarkMode ? "bg-[#1E293B]" : "bg-white"}`}>
+        <div className="flex justify-between items-center mb-6 relative z-30 h-10">
           <div className="flex items-center gap-2">
             <button onClick={() => { setIsDarkMode(!isDarkMode); setManualThemeOverride(true); triggerHaptic(20); }} className={`w-10 h-10 rounded-full flex items-center justify-center border transition-colors shadow-sm ${isDarkMode ? "bg-slate-800 border-slate-700 text-slate-300 hover:text-[#1877F2]" : "bg-white border-slate-100 text-slate-400 hover:text-[#1877F2]"}`}>
               {isDarkMode ? <Sun size={18} /> : <Moon size={18} />}
@@ -1098,10 +1074,10 @@ function LedgerApp() {
   }
 
   return (
-    <div onContextMenu={(e) => e.preventDefault()} className={`h-screen overflow-hidden w-full font-sans relative flex transition-colors duration-500 select-none pt-0 [-webkit-touch-callout:none] ${isDarkMode ? "bg-[#0F172A]" : "bg-[#F8FAFC]"}`}>
+    <div onContextMenu={(e) => e.preventDefault()} className={`h-screen overflow-hidden w-full font-sans relative flex flex-col transition-colors duration-500 select-none pt-0 [-webkit-touch-callout:none] ${isDarkMode ? "bg-[#0F172A]" : "bg-[#F8FAFC]"}`}>
       {/* Signature Top Chrome Edge for Desktop */}
-      <div className="hidden md:block absolute top-0 left-0 w-full h-1.5 z-[200]" style={{ backgroundColor: signatureColor }}></div>
-      <div className={`w-full h-screen relative flex flex-col lg:flex-row transition-colors duration-500 overflow-hidden ${isDarkMode ? "bg-[#0F172A]" : "bg-[#F8FAFC]"}`}>
+      <div className="hidden md:block w-full h-1.5 shrink-0 z-[200]" style={{ backgroundColor: signatureColor }}></div>
+      <div className={`w-full flex-1 min-h-0 relative flex flex-col lg:flex-row transition-colors duration-500 overflow-hidden ${isDarkMode ? "bg-[#0F172A]" : "bg-[#F8FAFC]"}`}>
         
         {/* DESKTOP SIDEBAR VIEWPORT CONTROLLER */}
         <div className={`hidden lg:flex w-[280px] flex-col border-r z-40 p-6 transition-colors duration-500 shrink-0 ${isDarkMode ? "bg-[#1E293B] border-slate-800" : "bg-white border-slate-100"}`}>
@@ -1122,34 +1098,38 @@ function LedgerApp() {
               </button>
             ))}
           </div>
-          <div className="mt-auto pt-4 shrink-0 space-y-3">
-            {isDemoMode && (
-              <div className={`p-4 rounded-2xl border transition-colors ${isDarkMode ? "bg-slate-800/80 border-slate-700" : "bg-emerald-50/80 border-emerald-200"}`}>
-                <div className="flex items-center gap-1.5 mb-1">
-                  <Sparkles size={13} className="text-[#10B981]" />
-                  <p className={`text-[10px] font-black uppercase tracking-widest ${isDarkMode ? "text-emerald-400" : "text-emerald-700"}`}>
-                    Sandbox Preview
-                  </p>
-                </div>
-                <p className={`text-xs font-bold leading-snug mb-3 ${isDarkMode ? "text-slate-200" : "text-slate-700"}`}>
-                  Ready for your own numbers?
-                </p>
-                <button
-                  type="button"
-                  onClick={handleGoToPricing}
-                  className="w-full py-2.5 rounded-xl bg-[#10B981] hover:bg-emerald-500 text-white font-black uppercase tracking-widest text-[10px] flex items-center justify-center gap-1.5 shadow-[0_8px_16px_rgba(16,185,129,0.25)] transition-transform active:scale-95"
-                >
-                  Unlock Full Vault <ArrowRight size={13} strokeWidth={2.5} />
-                </button>
-              </div>
-            )}
+          <div className="mt-auto pt-4 shrink-0">
             <button onClick={handleOpenQab} className="w-full py-4 rounded-2xl flex items-center justify-center gap-2 text-white font-black uppercase tracking-widest text-xs transition-transform active:scale-95 hover:-translate-y-1" style={{ backgroundColor: signatureColor }}><Plus size={18} /> Quick Add</button>
           </div>
         </div>
 
         {/* PRIMARY VIEWPORT ROUTER */}
-        <div className="flex-1 flex flex-col relative h-full overflow-hidden">
-          <div className="flex-1 overflow-y-auto hide-scrollbar pb-32" ref={scrollRef} onScroll={handleScroll}>
+        <div className="flex-1 flex flex-col relative h-full min-h-0 overflow-hidden">
+          
+          {/* PINNED TOP STATUS / DEMO CONVERSION BAR (DESKTOP, TABLET & MOBILE) */}
+          {!isOnline ? (
+            <div className="w-full shrink-0 bg-[#F97316] text-white text-[10px] font-black uppercase tracking-widest py-2 px-4 flex items-center justify-center gap-1.5 z-50 shadow-md">
+              <AlertCircle size={12} strokeWidth={3} /> Connection Lost: Read-Only Mode
+            </div>
+          ) : isDemoMode ? (
+            <div className={`w-full shrink-0 px-4 sm:px-6 lg:pr-8 py-2.5 flex items-center justify-between gap-3 z-50 border-b shadow-sm ${isDarkMode ? "bg-[#0F172A] border-slate-800 text-slate-200" : "bg-slate-900 border-slate-800 text-white"}`}>
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="w-2.5 h-2.5 rounded-full bg-[#F97316] animate-pulse shadow-[0_0_8px_rgba(249,115,22,0.85)] shrink-0"></span>
+                <span className="text-[10px] sm:text-xs font-black uppercase tracking-widest truncate">
+                  Live Demo <span className="hidden md:inline text-slate-400 font-bold">• Resets on refresh</span>
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={handleGoToPricing}
+                className="px-3.5 sm:px-4 py-1.5 rounded-full bg-[#F97316] hover:bg-orange-500 text-white text-[10px] sm:text-[11px] font-black uppercase tracking-widest flex items-center gap-1.5 shadow-[0_0_14px_rgba(249,115,22,0.5)] transition-transform active:scale-95 shrink-0"
+              >
+                Start 14-Day Free Trial <ArrowRight size={12} strokeWidth={3} />
+              </button>
+            </div>
+          ) : null}
+
+          <div className="flex-1 min-h-0 overflow-y-auto hide-scrollbar pb-32" ref={scrollRef} onScroll={handleScroll}>
             {activeTab === "home" && (
               <Dashboard 
                 userName={userNameDisplay} 
@@ -1268,7 +1248,7 @@ function LedgerApp() {
           <div
             key={toastBanner.id}
             onClick={() => setToastBanner(null)}
-            className={`fixed top-5 left-1/2 -translate-x-1/2 z-[250] w-[92%] max-w-sm px-4 py-3.5 rounded-2xl shadow-2xl border flex items-center gap-3 cursor-pointer animate-slide-up transition-all ${
+            className={`fixed top-14 left-1/2 -translate-x-1/2 z-[250] w-[92%] max-w-sm px-4 py-3.5 rounded-2xl shadow-2xl border flex items-center gap-3 cursor-pointer animate-slide-up transition-all ${
               isDarkMode
                 ? "bg-[#1E293B]/95 border-slate-700 text-white backdrop-blur-md"
                 : "bg-white/95 border-slate-200 text-slate-900 backdrop-blur-md"
@@ -1436,7 +1416,7 @@ function LedgerApp() {
                 <div className={`w-16 h-16 rounded-full flex items-center justify-center p-0.5 border mb-4 shrink-0 ${isDarkMode ? "bg-slate-800 border-slate-700" : "bg-slate-50 border-slate-200"}`}>
                   <img src="/login-logo.png" alt="Ledger Planner" className="w-full h-full object-cover rounded-full" />
                 </div>
-                <span className="px-3 py-1 rounded-full bg-emerald-500/15 text-[#10B981] text-[10px] font-black uppercase tracking-widest mb-2">
+                <span className="px-3 py-1 rounded-full bg-orange-500/15 text-[#F97316] text-[10px] font-black uppercase tracking-widest mb-2">
                   Live Demo Preview
                 </span>
                 <h3 className={`text-lg font-black uppercase tracking-widest mb-2 ${isDarkMode ? "text-white" : "text-slate-900"}`}>
@@ -1449,9 +1429,9 @@ function LedgerApp() {
                   <button
                     type="button"
                     onClick={handleGoToPricing}
-                    className="w-full py-3.5 rounded-2xl font-black text-xs uppercase tracking-widest text-white bg-[#10B981] hover:bg-emerald-500 shadow-[0_8px_20px_rgba(16,185,129,0.35)] flex items-center justify-center gap-2 transition-transform active:scale-95"
+                    className="w-full py-3.5 rounded-2xl font-black text-xs uppercase tracking-widest text-white bg-[#F97316] hover:bg-orange-500 shadow-[0_8px_20px_rgba(249,115,22,0.35)] flex items-center justify-center gap-2 transition-transform active:scale-95"
                   >
-                    Choose My Plan <ArrowRight size={15} strokeWidth={2.5} />
+                    Start 14-Day Free Trial <ArrowRight size={15} strokeWidth={2.5} />
                   </button>
                   <button
                     type="button"

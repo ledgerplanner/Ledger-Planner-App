@@ -1,23 +1,40 @@
-import React from "react";
+import React, { useState } from "react";
 import { Calendar as CalendarIcon, X } from "lucide-react";
 
 export default function InstallmentPromptModal({
   isOpen = false,
   onClose,
-  installmentPromptConfig,
+  installmentPromptConfig = {},
   setInstallmentPromptConfig,
   handleSaveNextInstallmentDate,
   formatDisplayDate,
   signatureColor = "#1877F2",
   currencySymbol = "$",
-  isDarkMode = false
+  isDarkMode = false,
+  isDemoMode = false
 }) {
+  const [isSaving, setIsSaving] = useState(false);
+
   if (!isOpen) return null;
 
+  const safeConfig = installmentPromptConfig || {};
+  const nextDate = safeConfig.nextDate || "";
+  const nextAmountDue = safeConfig.nextAmountDue ?? "";
+
+  const onSaveClick = async () => {
+    if (isSaving || !nextDate || typeof handleSaveNextInstallmentDate !== "function") return;
+    setIsSaving(true);
+    try {
+      await handleSaveNextInstallmentDate();
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
   return (
-    <div className="absolute inset-0 z-[120] flex items-end lg:items-center lg:justify-center">
+    <div className="fixed inset-0 z-[120] flex items-end lg:items-center lg:justify-center">
       <div
-        className="absolute inset-0 bg-slate-900/40 backdrop-blur-sm"
+        className="fixed inset-0 bg-slate-900/40 backdrop-blur-sm"
         onClick={onClose}
       ></div>
 
@@ -26,7 +43,7 @@ export default function InstallmentPromptModal({
           isDarkMode ? "bg-[#1E293B] border-slate-700" : "bg-white border-slate-100"
         }`}
       >
-        <div className="p-6 border-b flex justify-between items-center">
+        <div className={`p-6 border-b flex justify-between items-center ${isDarkMode ? "border-slate-800" : "border-slate-100"}`}>
           <h3
             className={`font-black uppercase tracking-widest text-sm ${
               isDarkMode ? "text-white" : "text-slate-900"
@@ -35,6 +52,7 @@ export default function InstallmentPromptModal({
             Next Installment
           </h3>
           <button
+            type="button"
             onClick={onClose}
             className={`p-2 rounded-full transition-colors ${
               isDarkMode
@@ -46,7 +64,7 @@ export default function InstallmentPromptModal({
           </button>
         </div>
 
-        <div className="p-6 space-y-4">
+        <div className={`p-6 space-y-4 ${isDemoMode ? "pb-[140px] lg:pb-6" : ""}`}>
           <div className="text-center">
             <h2
               className={`text-lg font-black mb-1 ${
@@ -78,15 +96,15 @@ export default function InstallmentPromptModal({
             >
               <span
                 className={`font-bold text-base pointer-events-none ${
-                  !installmentPromptConfig.nextDate
+                  !nextDate
                     ? "opacity-0"
                     : isDarkMode
                     ? "text-white"
                     : "text-slate-900"
                 }`}
               >
-                {installmentPromptConfig.nextDate
-                  ? formatDisplayDate(installmentPromptConfig.nextDate)
+                {nextDate
+                  ? formatDisplayDate(nextDate)
                   : "mm/dd/yyyy"}
               </span>
               <CalendarIcon
@@ -96,10 +114,10 @@ export default function InstallmentPromptModal({
               />
               <input
                 type="date"
-                value={installmentPromptConfig.nextDate}
+                value={nextDate}
                 onChange={(e) =>
                   setInstallmentPromptConfig({
-                    ...installmentPromptConfig,
+                    ...safeConfig,
                     nextDate: e.target.value
                   })
                 }
@@ -133,16 +151,26 @@ export default function InstallmentPromptModal({
                   {currencySymbol}
                 </span>
                 <input
-                  type="number"
-                  step="0.01"
+                  type="text"
+                  inputMode="decimal"
+                  pattern="[0-9.-]*"
                   placeholder="0.00"
-                  value={installmentPromptConfig.nextAmountDue}
+                  value={nextAmountDue}
                   onChange={(e) =>
                     setInstallmentPromptConfig({
-                      ...installmentPromptConfig,
-                      nextAmountDue: e.target.value
+                      ...safeConfig,
+                      nextAmountDue: e.target.value.replace(/[^0-9.-]/g, "")
                     })
                   }
+                  onBlur={() => {
+                    const parsed = parseFloat(nextAmountDue);
+                    if (!isNaN(parsed) && nextAmountDue !== "") {
+                      setInstallmentPromptConfig({
+                        ...safeConfig,
+                        nextAmountDue: parsed.toFixed(2)
+                      });
+                    }
+                  }}
                   className={`w-full font-bold text-base bg-transparent border-none outline-none ${
                     isDarkMode ? "text-white" : "text-slate-900"
                   }`}
@@ -152,16 +180,17 @@ export default function InstallmentPromptModal({
           </div>
 
           <button
-            onClick={handleSaveNextInstallmentDate}
-            disabled={!installmentPromptConfig.nextDate}
+            type="button"
+            onClick={onSaveClick}
+            disabled={!nextDate || isSaving}
             className="w-full py-4 rounded-2xl font-black text-xs uppercase tracking-widest text-white transition-all active:scale-95 flex items-center justify-center gap-2 mt-2"
             style={{
-              backgroundColor: !installmentPromptConfig.nextDate
+              backgroundColor: !nextDate
                 ? undefined
                 : signatureColor
             }}
           >
-            <CalendarIcon size={16} /> Route to Payday
+            <CalendarIcon size={16} /> {isSaving ? "Routing..." : "Route to Payday"}
           </button>
         </div>
       </div>

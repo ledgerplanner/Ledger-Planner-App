@@ -480,7 +480,27 @@ function LedgerApp() {
       }
     }
 
-    // --- IMMEDIATE ROUTING (PAY IN FULL / STANDARD BILLS) ---
+    // --- IMMEDIATE ROUTING (PAY IN FULL / FINAL INSTALLMENT / STANDARD BILLS) ---
+    const isInstallmentCompleted = Boolean(bill.isInstallment);
+    const formattedTotalInstallment = (Number(bill.totalAmount) || Number(bill.amount) || amountToPay).toLocaleString("en-US", {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2
+    });
+
+    const celebrateInstallmentPayoff = () => {
+      triggerVictory();
+      if (isInstallmentCompleted) {
+        openGlobalAction(
+          "Installment Paid Off!",
+          `Congratulations! You have completed all payments for ${bill.name || "this installment plan"} (${currencySymbol}${formattedTotalInstallment}).`,
+          "Awesome!",
+          false,
+          null,
+          true
+        );
+      }
+    };
+
     if (isDemoMode) {
       const txId = `tx_demo_${Date.now()}`;
       setTransactions([{ id: txId, name: bill.name || "Bill", icon: bill.icon || "🧾", amount: amountToPay, date: autoTimeStamp, type: "Expense", category: bill.category || "Bill Payment", accountId: targetAcc.id, isBillPayment: true }, ...transactions]);
@@ -492,8 +512,8 @@ function LedgerApp() {
       } else {
         setBills(bills.map(b => b.id === bill.id ? { ...b, isPaid: true, paidAmount: 0, paidFromAccountId: targetAcc.id, linkedTxId: txId, settledDate: settledDateStamp } : b));
       }
-      triggerVictory();
       setPaymentModalConfig({ isOpen: false, billId: null, accountId: "", isPayInFull: false });
+      celebrateInstallmentPayoff();
     } else {
       const txRef = await addDoc(collection(db, "users", user.uid, "transactions"), { name: bill.name || "Bill", icon: bill.icon || "🧾", amount: amountToPay, date: autoTimeStamp, type: "Expense", category: bill.category || "Bill Payment", accountId: targetAcc.id, isBillPayment: true, createdAt: serverTimestamp() });
       await updateDoc(doc(db, "users", user.uid, "accounts", targetAcc.id), { balance: (targetAcc.balance || 0) - amountToPay });
@@ -504,8 +524,8 @@ function LedgerApp() {
       } else {
         await updateDoc(doc(db, "users", user.uid, "bills", bill.id), { isPaid: true, paidAmount: 0, paidFromAccountId: targetAcc.id, linkedTxId: txRef.id, settledDate: settledDateStamp });
       }
-      triggerVictory();
       setPaymentModalConfig({ isOpen: false, billId: null, accountId: "", isPayInFull: false });
+      celebrateInstallmentPayoff();
     }
   };
 

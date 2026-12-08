@@ -1,7 +1,8 @@
-import { initializeApp } from "firebase/app";
+import { initializeApp, getApps, getApp } from "firebase/app";
 import { getAuth } from "firebase/auth";
 import { 
   initializeFirestore, 
+  getFirestore,
   persistentLocalCache, 
   persistentMultipleTabManager 
 } from "firebase/firestore";
@@ -16,34 +17,44 @@ const firebaseConfig = {
   appId: "1:624261529539:web:80aec4cca266a3a6008776"
 };
 
-// 1. Initialize Firebase Core Engine
-const app = initializeApp(firebaseConfig);
+// 1. Safe Singleton Core Startup (Prevents Duplicate App Initialization Errors)
+const app = getApps().length > 0 ? getApp() : initializeApp(firebaseConfig);
 
 // 2. Authentication System
 const auth = getAuth(app);
 
-// 3. Modern Multi-Tab Offline Persistence Database Engine
-const db = initializeFirestore(app, {
-  localCache: persistentLocalCache({
-    tabManager: persistentMultipleTabManager()
-  })
-});
-
-// 4. Safe Cloud Messaging Bridge (Protected Against Private Browser Crashes)
-let messaging = null;
-if (typeof window !== "undefined") {
-  isSupported()
-    .then((supported) => {
-      if (supported) {
-        messaging = getMessaging(app);
-      }
+// 3. Multi-Tab Offline Database With Automatic Private-Browser Fallback
+let db;
+try {
+  db = initializeFirestore(app, {
+    localCache: persistentLocalCache({
+      tabManager: persistentMultipleTabManager()
     })
-    .catch(() => {
-      messaging = null;
-    });
+  });
+} catch (error) {
+  db = getFirestore(app);
 }
+
+// 4. Reliable Live Alert Bridge (Waits for Browser Support Check & Protects Private Windows)
+let messaging = null;
+const messagingReady = typeof window !== "undefined"
+  ? isSupported()
+      .then((supported) => {
+        if (supported) {
+          messaging = getMessaging(app);
+          return messaging;
+        }
+        return null;
+      })
+      .catch(() => {
+        messaging = null;
+        return null;
+      })
+  : Promise.resolve(null);
+
+const getMessagingInstance = () => messagingReady;
 
 // 5. Official Public VAPID Key Export
 const VAPID_KEY = "BDubfUXfP5DhFRpZ5ZwQp0o88f2avvtfu0rfFr9ySjHgTZmQ4gsr0GWzE-cJQxgbwq93GlgcCc5ip6KksvngmXY";
 
-export { auth, db, messaging, VAPID_KEY };
+export { auth, db, messaging, getMessagingInstance, VAPID_KEY };

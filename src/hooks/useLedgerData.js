@@ -1,8 +1,45 @@
-import { useEffect } from 'react';
-import { collection, doc, onSnapshot, query, orderBy } from 'firebase/firestore';
-import { db } from '../firebase';
-import { useLedger } from '../context/LedgerContext';
-import { demoAccounts, demoBills, demoTransactions, demoTodos, demoPaydayConfig } from '../demoData';
+import { useEffect } from "react";
+import { collection, doc, onSnapshot } from "firebase/firestore";
+import { db } from "../firebase";
+import { useLedger } from "../context/LedgerContext";
+import { demoAccounts, demoBills, demoTransactions, demoTodos, demoPaydayConfig } from "../demoData";
+
+const EMPTY_PAYDAY_CONFIG = {
+  frequency: "Weekly",
+  "Payday 1": { date: "", income: "" },
+  "Payday 2": { date: "", income: "" },
+  "Payday 3": { date: "", income: "" },
+  "Payday 4": { date: "", income: "" },
+  "Payday 5": { date: "", income: "" }
+};
+
+const getSortableTimestamp = (item) => {
+  if (!item) return 0;
+
+  if (item.createdAt) {
+    if (typeof item.createdAt.toMillis === "function") {
+      return item.createdAt.toMillis();
+    }
+    if (typeof item.createdAt.toDate === "function") {
+      return item.createdAt.toDate().getTime();
+    }
+    if (typeof item.createdAt.seconds === "number") {
+      return item.createdAt.seconds * 1000;
+    }
+  }
+
+  if (item.rawDate) {
+    const parsedRaw = new Date(item.rawDate).getTime();
+    if (!isNaN(parsedRaw)) return parsedRaw;
+  }
+
+  if (item.date) {
+    const parsedDate = new Date(item.date).getTime();
+    if (!isNaN(parsedDate)) return parsedDate;
+  }
+
+  return 0;
+};
 
 export const useLedgerData = () => {
   const {
@@ -27,8 +64,15 @@ export const useLedgerData = () => {
       return;
     }
 
-    // 2. REQUIRE ACTIVE USER FOR FIREBASE SYNC
-    if (!user) return;
+    // 2. CLEANLY RESET MEMORY WHEN SIGNED OUT
+    if (!user) {
+      setAccounts([]);
+      setBills([]);
+      setTransactions([]);
+      setTodos([]);
+      setPaydayConfig(EMPTY_PAYDAY_CONFIG);
+      return;
+    }
 
     const userRef = doc(db, "users", user.uid);
 
@@ -36,7 +80,7 @@ export const useLedgerData = () => {
     const unsubAcc = onSnapshot(
       collection(userRef, "accounts"),
       (snap) => {
-        setAccounts(snap.docs.map(d => ({ ...d.data(), id: d.id })).filter(a => !a.isArchived));
+        setAccounts(snap.docs.map((d) => ({ ...d.data(), id: d.id })).filter((a) => !a.isArchived));
       },
       (error) => {
         console.error("[useLedgerData] Accounts sync error:", error);
@@ -46,7 +90,7 @@ export const useLedgerData = () => {
     const unsubBills = onSnapshot(
       collection(userRef, "bills"),
       (snap) => {
-        setBills(snap.docs.map(d => ({ ...d.data(), id: d.id })));
+        setBills(snap.docs.map((d) => ({ ...d.data(), id: d.id })).filter((b) => !b.isArchived));
       },
       (error) => {
         console.error("[useLedgerData] Bills sync error:", error);
@@ -54,9 +98,12 @@ export const useLedgerData = () => {
     );
 
     const unsubTxs = onSnapshot(
-      query(collection(userRef, "transactions"), orderBy("createdAt", "desc")),
+      collection(userRef, "transactions"),
       (snap) => {
-        setTransactions(snap.docs.map(d => ({ ...d.data(), id: d.id })));
+        const items = snap.docs
+          .map((d) => ({ ...d.data(), id: d.id }))
+          .sort((a, b) => getSortableTimestamp(b) - getSortableTimestamp(a));
+        setTransactions(items);
       },
       (error) => {
         console.error("[useLedgerData] Transactions sync error:", error);
@@ -64,9 +111,12 @@ export const useLedgerData = () => {
     );
 
     const unsubTodos = onSnapshot(
-      query(collection(userRef, "todos"), orderBy("createdAt", "desc")),
+      collection(userRef, "todos"),
       (snap) => {
-        setTodos(snap.docs.map(d => ({ ...d.data(), id: d.id })));
+        const items = snap.docs
+          .map((d) => ({ ...d.data(), id: d.id }))
+          .sort((a, b) => getSortableTimestamp(b) - getSortableTimestamp(a));
+        setTodos(items);
       },
       (error) => {
         console.error("[useLedgerData] Todos sync error:", error);
@@ -78,6 +128,8 @@ export const useLedgerData = () => {
       (docSnap) => {
         if (docSnap.exists()) {
           setPaydayConfig({ frequency: "Weekly", ...docSnap.data() });
+        } else {
+          setPaydayConfig(EMPTY_PAYDAY_CONFIG);
         }
       },
       (error) => {
@@ -86,18 +138,19 @@ export const useLedgerData = () => {
     );
 
     // 4. THE SILENT MIGRATION SCRIPT (Clean Immutable Copy)
-    const executeSilentMigration = async () => {
+    const executeSilentMigration = () => {
       try {
         const legacyFlatData = localStorage.getItem("lp_custom_categories_flat");
         if (legacyFlatData) {
           const parsedStrings = JSON.parse(legacyFlatData);
-          if (Array.isArray(parsedStrings) && parsedStrings.length > 0) {
-            setModernCategories(prev => {
-              return prev.map(groupObj => {
+          if (Array.isArray(parsedStrings) && parsedStrings.length > 0 && typeof setModernCategories === "function") {
+            setModernCategories((prev) => {
+              if (!Array.isArray(prev)) return prev;
+              return prev.map((groupObj) => {
                 if (groupObj.group !== "Other") return groupObj;
-                const updatedItems = [...groupObj.items];
-                parsedStrings.forEach(str => {
-                  if (!updatedItems.includes(str)) {
+                const updatedItems = Array.isArray(groupObj.items) ? [...groupObj.items] : [];
+                parsedStrings.forEach((str) => {
+                  if (typeof str === "string" && str.trim() && !updatedItems.includes(str)) {
                     updatedItems.push(str);
                   }
                 });

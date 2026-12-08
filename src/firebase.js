@@ -10,7 +10,7 @@ import { getMessaging, isSupported } from "firebase/messaging";
 
 const firebaseConfig = {
   apiKey: "AIzaSyDRtXAjd-2KpZOlQL-bWrGoz6S3HuK4jDI",
-  authDomain: "ledger-planner-38ab7.firebaseapp.com",
+  authDomain: "auth.ledgerplanner.com",
   projectId: "ledger-planner-38ab7",
   storageBucket: "ledger-planner-38ab7.firebasestorage.app",
   messagingSenderId: "624261529539",

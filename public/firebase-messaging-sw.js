@@ -1,3 +1,39 @@
+// === 1. PRIORITY TAP HANDLER (REGISTERED BEFORE FIREBASE SDK) ===
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  event.stopImmediatePropagation();
+
+  const rawData = event.notification.data || {};
+  const fcmData = rawData.FCM_MSG?.data || rawData;
+  const fcmLink =
+    rawData.FCM_MSG?.fcmOptions?.link ||
+    rawData.fcmOptions?.link ||
+    fcmData.url ||
+    '/';
+
+  const destinationUrl = new URL(fcmLink, self.location.origin).href;
+
+  event.waitUntil(
+    clients.matchAll({ type: 'window', includeUncontrolled: true }).then(async (windowClients) => {
+      for (let i = 0; i < windowClients.length; i++) {
+        const client = windowClients[i];
+        if (client.url && client.url.startsWith(self.location.origin) && 'focus' in client) {
+          const focusedClient = await client.focus();
+          if (focusedClient && 'navigate' in focusedClient) {
+            return focusedClient.navigate(destinationUrl);
+          }
+          client.postMessage({ data: fcmData });
+          return focusedClient;
+        }
+      }
+
+      if (clients.openWindow) {
+        return clients.openWindow(destinationUrl);
+      }
+    })
+  );
+});
+
 importScripts('https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js');
 importScripts('https://www.gstatic.com/firebasejs/9.23.0/firebase-messaging-compat.js');
 
@@ -17,7 +53,7 @@ firebase.initializeApp(firebaseConfig);
 const messaging = firebase.messaging();
 
 // === OFFLINE ENGINE CACHE CONFIGURATION ===
-const CACHE_NAME = 'ledger-planner-vault-v2';
+const CACHE_NAME = 'ledger-planner-vault-v3';
 
 const urlsToCache = [
   '/',
@@ -27,7 +63,7 @@ const urlsToCache = [
   '/manifest.json'
 ];
 
-// 1. INSTALL & PRE-CACHE CORE ASSETS
+// 2. INSTALL & PRE-CACHE CORE ASSETS
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches.open(CACHE_NAME).then((cache) => {
@@ -37,7 +73,7 @@ self.addEventListener('install', (event) => {
   self.skipWaiting();
 });
 
-// 2. CLEAN UP RETIRED CACHES & CLAIM CONTROL
+// 3. CLEAN UP RETIRED CACHES & CLAIM CONTROL
 self.addEventListener('activate', (event) => {
   const cacheWhitelist = [CACHE_NAME];
   event.waitUntil(
@@ -54,7 +90,7 @@ self.addEventListener('activate', (event) => {
   self.clients.claim();
 });
 
-// 3. OFFLINE FETCH ROUTER (PROTECTED AGAINST POST & API CACHING)
+// 4. OFFLINE FETCH ROUTER (PROTECTED AGAINST POST & API CACHING)
 self.addEventListener('fetch', (event) => {
   // Only intercept requests originating from this app
   if (!event.request.url.startsWith(self.location.origin)) return;
@@ -82,7 +118,7 @@ self.addEventListener('fetch', (event) => {
   );
 });
 
-// 4. BACKGROUND MESSAGE RECEIVER (DUPLICATE-PROTECTED)
+// 5. BACKGROUND MESSAGE RECEIVER (DUPLICATE-PROTECTED)
 messaging.onBackgroundMessage((payload) => {
   // If the browser already rendered a visual notification payload, do not display a duplicate
   if (payload.notification && payload.notification.title) {
@@ -103,31 +139,4 @@ messaging.onBackgroundMessage((payload) => {
   };
 
   return self.registration.showNotification(notificationTitle, notificationOptions);
-});
-
-// 5. NOTIFICATION CLICK & NAVIGATION RELAY
-self.addEventListener('notificationclick', (event) => {
-  event.notification.close();
-
-  const clickData = event.notification.data || {};
-  const targetUrl = clickData.url || '/';
-
-  event.waitUntil(
-    clients.matchAll({ type: 'window', includeUncontrolled: true }).then((windowClients) => {
-      for (let i = 0; i < windowClients.length; i++) {
-        const client = windowClients[i];
-        if (client.url && 'focus' in client) {
-          client.postMessage({ data: clickData });
-          if ('navigate' in client) {
-            client.navigate(targetUrl);
-          }
-          return client.focus();
-        }
-      }
-
-      if (clients.openWindow) {
-        return clients.openWindow(targetUrl);
-      }
-    })
-  );
 });

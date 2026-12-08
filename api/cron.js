@@ -14,6 +14,22 @@ if (!admin.apps.length) {
 const db = admin.firestore();
 const messaging = admin.messaging();
 
+const APP_BASE_URL = 'https://app.ledgerplanner.com';
+
+const buildWebPushConfig = (path, tag) => {
+  const fullUrl = `${APP_BASE_URL}${path}`;
+  return {
+    fcmOptions: {
+      link: fullUrl,
+    },
+    notification: {
+      icon: `${APP_BASE_URL}/login-logo.png`,
+      badge: `${APP_BASE_URL}/login-logo.png`,
+      tag,
+    },
+  };
+};
+
 const formatCurrency = (val) => {
   const num = Number(val) || 0;
   const sign = num < 0 ? '-' : '';
@@ -144,6 +160,41 @@ export default async function handler(req, res) {
         isBirthdayEve = (bdayStr === tomorrowStr);
       }
 
+      // Dedicated Birthday & Birthday Eve Push Alerts (AM Sweep)
+      if (isAM && isBirthdayToday) {
+        const bdayTag = `lp-birthday-today-${clock.localDateStr}`;
+        pushPayloads.push({
+          token: fcmToken,
+          notification: {
+            title: `🎂 Happy Birthday, ${userName}!`,
+            body: `We at Ledger Planner wish you many more! Tap to open your celebration.`,
+          },
+          webpush: buildWebPushConfig('/?tab=notifications', bdayTag),
+          data: {
+            route: 'notifications',
+            url: `${APP_BASE_URL}/?tab=notifications`,
+            triggerBirthdayConfetti: 'true',
+            tag: bdayTag,
+          },
+        });
+      } else if (isAM && isBirthdayEve) {
+        const bdayEveTag = `lp-birthday-eve-${clock.localDateStr}`;
+        pushPayloads.push({
+          token: fcmToken,
+          notification: {
+            title: `🎂 Tomorrow is your Birthday, ${userName}!`,
+            body: `The Ledger Planner team is ready to celebrate with you! Tap to open your vault.`,
+          },
+          webpush: buildWebPushConfig('/?tab=notifications', bdayEveTag),
+          data: {
+            route: 'notifications',
+            url: `${APP_BASE_URL}/?tab=notifications`,
+            triggerBirthdayConfetti: 'false',
+            tag: bdayEveTag,
+          },
+        });
+      }
+
       // Fetch Payday Config
       const paydayDoc = await db.collection(`users/${userDoc.id}/settings`).doc('paydayConfig').get();
       const paydayConfig = paydayDoc.exists ? paydayDoc.data() : null;
@@ -223,12 +274,13 @@ export default async function handler(req, res) {
       );
       const hasUrgentBill = urgentBills.length > 0;
 
-      if (isAM && prefs.bills && hasUrgentBill && !isBirthdayToday) {
+      if (isAM && prefs.bills && hasUrgentBill) {
         const leadBillName = urgentBills[0].name || 'A bill';
         const urgentBody =
           urgentBills.length === 1
             ? `${leadBillName} (${urgentBills[0].formattedAmount}) is due now or overdue. Tap to review.`
             : `${leadBillName} and ${urgentBills.length - 1} other bill${urgentBills.length - 1 === 1 ? '' : 's'} are due now or overdue. Tap to review.`;
+        const urgentTag = `lp-urgent-bill-${clock.localDateStr}`;
 
         pushPayloads.push({
           token: fcmToken,
@@ -236,29 +288,32 @@ export default async function handler(req, res) {
             title: `🚨 Action Required`,
             body: urgentBody,
           },
+          webpush: buildWebPushConfig('/?tab=bills', urgentTag),
           data: { 
             route: "bills",
-            url: "/?tab=bills",
-            tag: `lp-urgent-bill-${clock.localDateStr}`
+            url: `${APP_BASE_URL}/?tab=bills`,
+            tag: urgentTag
           }
         });
       }
 
       // === 3. ALERT #2: UPCOMING BILL REMINDERS (WHEN REMINDER TOGGLED ON, AM SWEEP) ===
-      if (isAM && prefs.bills && !isBirthdayToday) {
+      if (isAM && prefs.bills) {
         for (const bill of unpaidBillsSorted) {
           if (bill.hasReminder && bill.daysUntilDue !== null && bill.daysUntilDue > 0 && bill.daysUntilDue <= bill.reminderDays) {
             const dayLabel = bill.daysUntilDue === 1 ? "tomorrow" : `in ${bill.daysUntilDue} days`;
+            const reminderTag = `lp-reminder-${bill.id}-${bill.daysUntilDue}d`;
             pushPayloads.push({
               token: fcmToken,
               notification: {
                 title: `🔔 Upcoming Bill: ${bill.name}`,
                 body: `${bill.formattedAmount} is due ${dayLabel}. Tap to view your plan.`,
               },
+              webpush: buildWebPushConfig('/?tab=bills', reminderTag),
               data: { 
                 route: "bills",
-                url: "/?tab=bills",
-                tag: `lp-reminder-${bill.id}-${bill.daysUntilDue}d`
+                url: `${APP_BASE_URL}/?tab=bills`,
+                tag: reminderTag
               }
             });
           }
@@ -302,8 +357,9 @@ export default async function handler(req, res) {
         }
       }
 
-      if (isAM && prefs.paydayAndBalance && !isBirthdayToday) {
+      if (isAM && prefs.paydayAndBalance) {
         if (isPaydayToday) {
+          const paydayTag = `lp-payday-today-${clock.localDateStr}`;
           pushPayloads.push({
             token: fcmToken,
             notification: {
@@ -312,23 +368,26 @@ export default async function handler(req, res) {
                 ? `Your projected ${todayPaydayExpected} payday is scheduled for today. Tap to update your accounts.`
                 : `Your scheduled payday has arrived today. Tap to route your bills.`,
             },
+            webpush: buildWebPushConfig('/?tab=home', paydayTag),
             data: { 
               route: "home",
-              url: "/?tab=home",
-              tag: `lp-payday-today-${clock.localDateStr}`
+              url: `${APP_BASE_URL}/?tab=home`,
+              tag: paydayTag
             }
           });
         } else if (isPaydayTomorrow) {
+          const paydayEveTag = `lp-payday-eve-${clock.localDateStr}`;
           pushPayloads.push({
             token: fcmToken,
             notification: {
               title: `💰 Payday Eve`,
               body: `Your projected income arrives tomorrow. Tap to plan your next moves.`,
             },
+            webpush: buildWebPushConfig('/?tab=home', paydayEveTag),
             data: { 
               route: "home",
-              url: "/?tab=home",
-              tag: `lp-payday-eve-${clock.localDateStr}`
+              url: `${APP_BASE_URL}/?tab=home`,
+              tag: paydayEveTag
             }
           });
         }
@@ -349,6 +408,7 @@ export default async function handler(req, res) {
           negativeCheckingAccounts.length === 1
             ? `${primaryNeg.name || 'Checking'} is currently negative (${formatCurrency(primaryNeg.balance)}). Tap to review your accounts.`
             : `${primaryNeg.name || 'Checking'} (${formatCurrency(primaryNeg.balance)}) and ${negativeCheckingAccounts.length - 1} other account${negativeCheckingAccounts.length - 1 === 1 ? '' : 's'} are negative. Tap to review.`;
+        const negTag = `lp-negative-balance-${clock.localDateStr}-${period}`;
 
         pushPayloads.push({
           token: fcmToken,
@@ -356,26 +416,29 @@ export default async function handler(req, res) {
             title: `⚠️ Negative Balance Alert`,
             body: negBody,
           },
+          webpush: buildWebPushConfig('/?tab=accounts', negTag),
           data: {
             route: "accounts",
-            url: "/?tab=accounts",
-            tag: `lp-negative-balance-${clock.localDateStr}-${period}`
+            url: `${APP_BASE_URL}/?tab=accounts`,
+            tag: negTag
           }
         });
       }
 
       // === 6. ALERT #5: PENDING TO-DO TASKS REMINDER (AM SWEEP) ===
       if (isAM && prefs.briefingsAndTasks && incompleteTodoCount > 0 && !isBirthdayToday) {
+        const todoTag = `lp-todo-reminder-${clock.localDateStr}`;
         pushPayloads.push({
           token: fcmToken,
           notification: {
             title: `✅ To-Do Reminder`,
             body: `You have ${incompleteTodoCount} task${incompleteTodoCount === 1 ? '' : 's'} to complete. Tap to open your To-Do list.`,
           },
+          webpush: buildWebPushConfig('/?tab=todo', todoTag),
           data: {
             route: "todo",
-            url: "/?tab=todo",
-            tag: `lp-todo-reminder-${clock.localDateStr}`
+            url: `${APP_BASE_URL}/?tab=todo`,
+            tag: todoTag
           }
         });
       }
@@ -399,17 +462,19 @@ export default async function handler(req, res) {
       const isPromoDay = currentDateNumber === 1 || currentDateNumber === 15;
 
       if (isAM && prefs.offers && isPromoDay && !hasSmartCredit && !hasUrgentBill && isCashHealthy && !isBirthdayToday) {
+        const promoTag = `lp-smart-credit-promo-${clock.localDateStr}`;
         pushPayloads.push({
           token: fcmToken,
           notification: {
             title: `🛡️ 7 Day Pass Unlocked!`,
             body: `Control your future credit score. Add an average of up to +34pts to your score in as little as 30 days.`,
           },
+          webpush: buildWebPushConfig('/?offer=smart-credit', promoTag),
           data: { 
             route: "settings-offers",
             openOffer: "smart-credit",
-            url: "/?offer=smart-credit",
-            tag: `lp-smart-credit-promo-${clock.localDateStr}`
+            url: `${APP_BASE_URL}/?offer=smart-credit`,
+            tag: promoTag
           }
         });
       }
@@ -596,6 +661,7 @@ EXACT VAULT SNAPSHOT:
         const briefingPushTitle = isAM
           ? `🤖 AI MORNING BRIEFING • ${parsedBriefing.title}`
           : `🌙 AI EVENING RECAP • ${parsedBriefing.title}`;
+        const briefingTag = `lp-ai-briefing-${clock.localDateStr}-${period}`;
 
         pushPayloads.push({
           token: fcmToken,
@@ -603,11 +669,12 @@ EXACT VAULT SNAPSHOT:
             title: briefingPushTitle,
             body: parsedBriefing.body,
           },
+          webpush: buildWebPushConfig('/?tab=notifications', briefingTag),
           data: {
             route: "notifications",
-            url: "/?tab=notifications",
+            url: `${APP_BASE_URL}/?tab=notifications`,
             triggerBirthdayConfetti: isBirthdayToday ? "true" : "false",
-            tag: `lp-ai-briefing-${clock.localDateStr}-${period}`
+            tag: briefingTag
           }
         });
       }

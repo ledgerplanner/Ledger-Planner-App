@@ -208,13 +208,13 @@ export default function Login({
 
   if (isAuthLoading || isBiometricAuthenticating) {
     return (
-      <div className={`h-screen flex justify-center items-center font-sans ${isDarkMode ? "bg-[#0F172A]" : "bg-[#F8FAFC]"}`}>
+      <div className={`h-screen w-full max-w-full overflow-hidden flex justify-center items-center font-sans ${isDarkMode ? "bg-[#0F172A]" : "bg-[#F8FAFC]"}`}>
         <Loader2 className="animate-spin text-[#1877F2]" size={48} />
       </div>
     );
   }
 
-  const inputStyles = `w-full border text-sm font-bold rounded-2xl py-3.5 pl-12 pr-12 focus:outline-none focus:border-[#1877F2] transition-colors ${
+  const inputStyles = `w-full border text-sm font-bold rounded-2xl py-3 lg:py-2.5 pl-12 pr-12 focus:outline-none focus:border-[#1877F2] transition-colors ${
     isDarkMode
       ? "bg-[#0F172A] border-slate-700 text-white placeholder-slate-600"
       : "bg-slate-50 border-slate-200 text-slate-900 placeholder-slate-400"
@@ -223,29 +223,29 @@ export default function Login({
   const isSubmitDisabled = !email.trim() || !password || (!isLoginMode && !firstName.trim());
 
   return (
-    <div className={`min-h-screen lg:h-screen w-full flex font-sans lg:overflow-hidden transition-colors duration-500 ${isDarkMode ? "bg-[#0F172A]" : "bg-[#F8FAFC]"}`}>
+    <div className={`min-h-screen lg:h-screen w-full max-w-full flex overflow-x-hidden lg:overflow-hidden font-sans transition-colors duration-500 ${isDarkMode ? "bg-[#0F172A]" : "bg-[#F8FAFC]"}`}>
       
       {/* === DESKTOP SPLIT-SCREEN: BRANDING PANEL (LEFT) === */}
-      <div className="hidden lg:flex lg:w-1/2 h-full relative bg-[#1877F2] overflow-hidden items-center justify-center shadow-[inset_0_0_100px_rgba(0,0,0,0.2)]">
+      <div className="hidden lg:flex lg:w-1/2 min-w-0 h-full relative bg-[#1877F2] overflow-hidden items-center justify-center shadow-[inset_0_0_100px_rgba(0,0,0,0.2)]">
         <div className="absolute inset-0 bg-gradient-to-br from-blue-600 to-[#0F172A] opacity-90"></div>
         <div className="absolute -top-32 -left-32 w-96 h-96 bg-white opacity-10 rounded-full blur-3xl"></div>
         <div className="absolute -bottom-32 -right-32 w-96 h-96 bg-black opacity-30 rounded-full blur-3xl"></div>
         
-        <div className="relative z-10 p-12 text-center text-white flex flex-col items-center justify-center max-w-2xl w-full">
-          <div className="w-32 h-32 rounded-3xl flex items-center justify-center mb-8 shadow-2xl border border-white/20 overflow-hidden bg-white/10 backdrop-blur-md transition-all">
-            <img src="/login-logo.png" alt="Ledger Planner" className="w-20 h-20 object-cover rounded-full shadow-inner" />
+        <div className="relative z-10 p-8 xl:p-12 text-center text-white flex flex-col items-center justify-center max-w-xl w-full">
+          <div className="w-28 h-28 xl:w-32 xl:h-32 rounded-3xl flex items-center justify-center mb-6 shadow-2xl border border-white/20 overflow-hidden bg-white/10 backdrop-blur-md transition-all">
+            <img src="/login-logo.png" alt="Ledger Planner" className="w-18 h-18 xl:w-20 xl:h-20 object-cover rounded-full shadow-inner" />
           </div>
-          <h2 className="text-4xl font-black mb-6 tracking-tighter leading-tight">Simplify. Track. Plan.</h2>
+          <h2 className="text-3xl xl:text-4xl font-black mb-4 tracking-tighter leading-tight">Simplify. Track. Plan.</h2>
           
-          <div className="max-w-lg mx-auto">
-            <p className="text-white text-xl font-medium leading-relaxed mb-8">
+          <div className="max-w-md mx-auto">
+            <p className="text-white text-base xl:text-lg font-medium leading-relaxed mb-6">
               Ditch the messy spreadsheets. Ledger Planner is the premium, ad-free vault that automates your paydays, routes your bills, and secures your peace of mind.
             </p>
           </div>
 
-          <div className="w-32 max-w-sm h-px bg-white/30 mx-auto mb-8 rounded-full"></div>
+          <div className="w-32 max-w-sm h-px bg-white/30 mx-auto mb-6 rounded-full"></div>
           
-          <div className="flex items-center justify-center gap-6 text-sm font-bold text-blue-200 uppercase tracking-widest">
+          <div className="flex flex-wrap items-center justify-center gap-4 xl:gap-6 text-xs xl:text-sm font-bold text-blue-200 uppercase tracking-widest">
             <span className="flex items-center gap-2"><CheckCircle2 size={16} className="text-[#10B981]" /> Secure Vault</span>
             <span className="flex items-center gap-2"><CheckCircle2 size={16} className="text-[#10B981]" /> 256-bit Encrypted</span>
             <span className="flex items-center gap-2"><CheckCircle2 size={16} className="text-[#10B981]" /> 100% Ad-Free</span>
@@ -253,11 +253,11 @@ export default function Login({
         </div>
       </div>
 
-      {/* === LOGIN FORM PANEL (RIGHT — SCROLL-SAFE ON ALL VIEWPORTS) === */}
-      <div className={`w-full lg:w-1/2 min-h-screen lg:h-full overflow-y-auto flex flex-col relative transition-colors duration-500 ${isDarkMode ? "bg-[#1E293B]" : "bg-white"}`}>
+      {/* === LOGIN FORM PANEL (RIGHT — FULL-FIT DESKTOP VIEWPORT) === */}
+      <div className={`w-full lg:w-1/2 min-w-0 min-h-screen lg:h-full overflow-x-hidden overflow-y-auto flex flex-col relative transition-colors duration-500 ${isDarkMode ? "bg-[#1E293B]" : "bg-white"}`}>
         
         {/* ENVIRONMENT BADGE */}
-        <div className="w-full flex justify-end px-6 pt-5 pb-1 shrink-0 z-20">
+        <div className="w-full flex justify-end px-6 pt-4 pb-1 shrink-0 z-20">
           <div className={`px-3 py-1.5 rounded-full flex items-center gap-2 text-[10px] font-black uppercase tracking-widest border shadow-sm transition-colors ${
             isDarkMode ? "bg-slate-800 border-slate-700 text-slate-300" : "bg-slate-50 border-slate-200 text-slate-600"
           }`}>
@@ -267,10 +267,10 @@ export default function Login({
         </div>
 
         {/* FORM CONTAINER */}
-        <div className="w-full max-w-md mx-auto my-auto px-8 py-6 flex flex-col relative">
+        <div className="w-full max-w-md mx-auto my-auto px-6 sm:px-8 py-3 lg:py-4 flex flex-col relative">
           
           {/* LOGO & HEADER */}
-          <div className="flex flex-col items-center mb-5">
+          <div className="flex flex-col items-center mb-3.5 lg:mb-4">
             <div className="lg:hidden w-16 h-16 rounded-full flex items-center justify-center mb-3 shadow-xl border-4 border-white overflow-hidden bg-white">
               <img src="/login-logo.png" alt="Ledger Planner Logo" className="w-full h-full object-cover" />
             </div>
@@ -278,17 +278,17 @@ export default function Login({
               <span className={`text-[12px] font-black uppercase tracking-[0.2em] block leading-none mb-1 transition-colors ${isDarkMode ? "text-slate-500" : "text-slate-400"}`}>Ledger</span>
               <span className="text-xl font-black text-[#1877F2] uppercase tracking-[0.15em] block leading-tight">Planner</span>
             </div>
-            <p className={`text-xs font-bold mt-1.5 tracking-wide uppercase transition-colors ${isDarkMode ? "text-slate-400" : "text-slate-400"}`}>
+            <p className={`text-xs font-bold mt-1 tracking-wide uppercase transition-colors ${isDarkMode ? "text-slate-400" : "text-slate-400"}`}>
               {isLoginMode ? "Secure Entrance" : "Create Account"}
             </p>
           </div>
 
           {/* AUTH FORM */}
-          <form onSubmit={handleInterceptedSubmit} className="space-y-3.5 flex flex-col">
+          <form onSubmit={handleInterceptedSubmit} className="space-y-3 flex flex-col">
             
             {/* DYNAMIC ALERT BANNERS */}
             {authError && (
-              <div className={`border text-xs font-bold p-3 rounded-xl flex items-center gap-2 animate-fade-in ${
+              <div className={`border text-xs font-bold p-2.5 rounded-xl flex items-center gap-2 animate-fade-in ${
                 isDarkMode
                   ? "bg-red-950/50 border-red-800/60 text-red-300"
                   : "bg-red-50 border-red-200 text-red-600"
@@ -297,7 +297,7 @@ export default function Login({
               </div>
             )}
             {resetEmailSent && !authError && (
-              <div className={`border text-xs font-bold p-3 rounded-xl flex items-center gap-2 animate-fade-in ${
+              <div className={`border text-xs font-bold p-2.5 rounded-xl flex items-center gap-2 animate-fade-in ${
                 isDarkMode
                   ? "bg-emerald-950/50 border-emerald-800/60 text-emerald-300"
                   : "bg-emerald-50 border-emerald-200 text-emerald-600"
@@ -321,7 +321,7 @@ export default function Login({
                     className={inputStyles}
                     placeholder="Your first name"
                   />
-                  <User className={`absolute left-4 top-1/2 -translate-y-1/2 ${isDarkMode ? "text-slate-500" : "text-slate-400"}`} size={20} />
+                  <User className={`absolute left-4 top-1/2 -translate-y-1/2 ${isDarkMode ? "text-slate-500" : "text-slate-400"}`} size={18} />
                 </div>
               </div>
             )}
@@ -340,7 +340,7 @@ export default function Login({
                   className={inputStyles}
                   placeholder="name@email.com"
                 />
-                <Mail className={`absolute left-4 top-1/2 -translate-y-1/2 ${isDarkMode ? "text-slate-500" : "text-slate-400"}`} size={20} />
+                <Mail className={`absolute left-4 top-1/2 -translate-y-1/2 ${isDarkMode ? "text-slate-500" : "text-slate-400"}`} size={18} />
               </div>
             </div>
             
@@ -360,8 +360,8 @@ export default function Login({
                 )}
               </div>
 
-              <div className="flex items-center gap-3 w-full">
-                <div className="relative flex-1">
+              <div className="flex items-center gap-2.5 w-full min-w-0">
+                <div className="relative flex-1 min-w-0">
                   <input
                     type={showPassword ? "text" : "password"}
                     name="password"
@@ -372,7 +372,7 @@ export default function Login({
                     className={inputStyles}
                     placeholder="••••••••"
                   />
-                  <Lock className={`absolute left-4 top-1/2 -translate-y-1/2 ${isDarkMode ? "text-slate-500" : "text-slate-400"}`} size={20} />
+                  <Lock className={`absolute left-4 top-1/2 -translate-y-1/2 ${isDarkMode ? "text-slate-500" : "text-slate-400"}`} size={18} />
                   <button
                     type="button"
                     onClick={() => setShowPassword(!showPassword)}
@@ -387,9 +387,9 @@ export default function Login({
                   type="button"
                   onClick={() => handleBiometricAuthExchange(false)}
                   title="Sign in with Face ID, Touch ID, or Biometrics"
-                  className="w-[50px] h-[50px] shrink-0 rounded-2xl flex items-center justify-center text-white transition-all active:scale-95 hover:opacity-95 shadow-md bg-[#1877F2]"
+                  className="w-[46px] h-[46px] shrink-0 rounded-2xl flex items-center justify-center text-white transition-all active:scale-95 hover:opacity-95 shadow-md bg-[#1877F2]"
                 >
-                  <Fingerprint size={22} className="stroke-[2.5]" />
+                  <Fingerprint size={20} className="stroke-[2.5]" />
                 </button>
               </div>
             </div>
@@ -398,7 +398,7 @@ export default function Login({
             <button
               type="submit"
               disabled={isSubmitDisabled}
-              className={`w-full mt-2 py-3.5 rounded-2xl font-black text-sm uppercase tracking-widest flex items-center justify-center gap-2 transition-all ${
+              className={`w-full mt-1 py-3 rounded-2xl font-black text-sm uppercase tracking-widest flex items-center justify-center gap-2 transition-all ${
                 isSubmitDisabled
                   ? isDarkMode ? "bg-slate-800 text-slate-500 cursor-not-allowed" : "bg-slate-200 text-slate-400 cursor-not-allowed"
                   : "bg-[#1877F2] text-white shadow-[0_8px_20px_rgba(24,119,242,0.3)] hover:-translate-y-0.5 active:scale-95"
@@ -408,7 +408,7 @@ export default function Login({
             </button>
 
             {/* THE TOGGLE TEXT */}
-            <div className="text-center pt-1">
+            <div className="text-center pt-0.5">
               <p className={`text-xs font-medium transition-colors ${isDarkMode ? "text-slate-400" : "text-slate-500"}`}>
                 {isLoginMode ? "Don't have an account? " : "Already have an account? "}
                 <button
@@ -422,7 +422,7 @@ export default function Login({
             </div>
 
             {/* DIVIDER */}
-            <div className={`flex items-center gap-3 my-2 opacity-60 transition-colors ${isDarkMode ? "text-slate-500" : "text-slate-400"}`}>
+            <div className={`flex items-center gap-3 my-1 opacity-60 transition-colors ${isDarkMode ? "text-slate-500" : "text-slate-400"}`}>
               <div className={`h-px flex-1 ${isDarkMode ? "bg-slate-700" : "bg-slate-300"}`}></div>
               <span className="text-[10px] font-black uppercase tracking-widest">Or</span>
               <div className={`h-px flex-1 ${isDarkMode ? "bg-slate-700" : "bg-slate-300"}`}></div>
@@ -432,7 +432,7 @@ export default function Login({
             <button
               type="button"
               onClick={handleGoogleLogin}
-              className={`w-full py-3.5 rounded-2xl font-black text-sm flex items-center justify-center gap-3 transition-all active:scale-[0.98] border-2 ${
+              className={`w-full py-3 rounded-2xl font-black text-sm flex items-center justify-center gap-3 transition-all active:scale-[0.98] border-2 ${
                 isDarkMode
                   ? "bg-[#0F172A] border-slate-700 text-slate-200 hover:bg-slate-800"
                   : "bg-white border-slate-100 text-slate-700 hover:bg-slate-50 hover:border-slate-200"
@@ -449,11 +449,11 @@ export default function Login({
 
             {/* === THE ESCAPE HATCH FOOTER (Sign Up Only) === */}
             {!isLoginMode && (
-              <div className="pt-3 pb-2 flex items-center justify-center gap-4 text-[11px] font-black uppercase tracking-widest">
+              <div className="pt-2 pb-1 flex items-center justify-center gap-4 text-[11px] font-black uppercase tracking-widest">
                 <span className={`transition-colors ${isDarkMode ? "text-white" : "text-slate-900"}`}>Not ready yet?</span>
                 <a
                   href="https://demo.ledgerplanner.com"
-                  className="text-[#1877F2] border-2 border-[#1877F2] px-4 py-2 rounded-lg hover:bg-[#1877F2] hover:text-white transition-all active:scale-95"
+                  className="text-[#1877F2] border-2 border-[#1877F2] px-4 py-1.5 rounded-lg hover:bg-[#1877F2] hover:text-white transition-all active:scale-95"
                 >
                   Try Demo
                 </a>

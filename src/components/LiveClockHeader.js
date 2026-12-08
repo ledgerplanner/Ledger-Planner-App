@@ -1,25 +1,50 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useMemo } from "react";
+
+const getOrdinalNum = (n) =>
+  n + (n > 0 ? ["th", "st", "nd", "rd"][(n > 3 && n < 21) || n % 10 > 3 ? 0 : n % 10] : "");
+
+const formatHeroDateTime = (date) => {
+  const weekday = date.toLocaleDateString("en-US", { weekday: "long" }).toUpperCase();
+  const month = date.toLocaleDateString("en-US", { month: "long" }).toUpperCase();
+  const dayOrdinal = getOrdinalNum(date.getDate()).toUpperCase();
+  const year = date.getFullYear();
+  const formattedTime = date
+    .toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })
+    .toUpperCase();
+
+  return `${weekday}, ${month} ${dayOrdinal}, ${year} — ${formattedTime}`;
+};
 
 export default function LiveClockHeader({ isDarkMode = false }) {
-  const [time, setTime] = useState(new Date());
+  const [minuteKey, setMinuteKey] = useState(() => Math.floor(Date.now() / 60000));
 
   useEffect(() => {
-    const timer = setInterval(() => {
-      setTime(new Date());
-    }, 1000);
-    return () => clearInterval(timer);
+    const syncMinute = () => {
+      const currentMinute = Math.floor(Date.now() / 60000);
+      setMinuteKey((prev) => (prev !== currentMinute ? currentMinute : prev));
+    };
+
+    const timer = setInterval(syncMinute, 1000);
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === "visible") {
+        syncMinute();
+      }
+    };
+
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+    window.addEventListener("focus", syncMinute);
+
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+      window.removeEventListener("focus", syncMinute);
+    };
   }, []);
 
-  const getOrdinalNum = (n) =>
-    n + (n > 0 ? ["th", "st", "nd", "rd"][(n > 3 && n < 21) || n % 10 > 3 ? 0 : n % 10] : "");
-
-  const heroDateTimeStr = `${time
-    .toLocaleDateString("en-US", { weekday: "long" })
-    .toUpperCase()}, ${time
-    .toLocaleDateString("en-US", { month: "long" })
-    .toUpperCase()} ${getOrdinalNum(time.getDate()).toUpperCase()}, ${time.getFullYear()} — ${time
-    .toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })
-    .toUpperCase()}`;
+  const heroDateTimeStr = useMemo(() => {
+    return formatHeroDateTime(new Date(minuteKey * 60000));
+  }, [minuteKey]);
 
   return (
     <div

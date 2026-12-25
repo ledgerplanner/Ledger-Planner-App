@@ -199,11 +199,12 @@ export default function Login({
     const rawPassword = password;
     pendingCredentialsRef.current = { email: cleanEmail, password: rawPassword };
 
-    if (cleanEmail && rawPassword) {
-      await storeDeviceCredential(cleanEmail, rawPassword, firstName);
-    }
-
     await handleAuthSubmit(e);
+
+    // Only offer Face ID / Touch ID after a confirmed sign-in on an unlinked device
+    if (auth.currentUser && cleanEmail && rawPassword && safeGetStorage("lp_passkey_enrolled") !== "true") {
+      setShowEnrollmentModal(true);
+    }
   };
 
   if (isAuthLoading || isBiometricAuthenticating) {

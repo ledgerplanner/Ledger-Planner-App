@@ -826,9 +826,9 @@ export default function Settings({
                         handleFactoryReset
                       );
                     }}
-                    disabled={resetConfirm !== "RESET"}
+                    disabled={resetConfirm.trim() !== "RESET"}
                     className={`w-full py-3.5 rounded-xl font-black text-xs uppercase tracking-widest text-white transition-all border border-transparent flex items-center justify-center gap-2 ${
-                      resetConfirm === "RESET" 
+                      resetConfirm.trim() === "RESET" 
                         ? "bg-red-600 shadow-[0_6px_16px_rgba(220,38,38,0.3)] active:scale-[0.98] hover:bg-red-700" 
                         : "bg-slate-300 dark:bg-slate-800 text-slate-400 cursor-not-allowed opacity-50 shadow-none"
                     }`}

@@ -29,6 +29,7 @@ export default function QuickAddModal({ onClose, triggerHaptic, triggerVictory, 
   const [entryReminderDays, setEntryReminderDays] = useState(2);
 
   const [entryIsRecurring, setEntryIsRecurring] = useState(false);
+  const [entryRecurringFrequency, setEntryRecurringFrequency] = useState("monthly");
   const [entryIsInstallment, setEntryIsInstallment] = useState(false);
   const [entryTotalAmount, setEntryTotalAmount] = useState("");
   const [entryPaidAmount, setEntryPaidAmount] = useState("");
@@ -143,7 +144,7 @@ export default function QuickAddModal({ onClose, triggerHaptic, triggerVictory, 
   const closeQab = () => {
     setQabStep(1); setInputValue("0"); setEntryName(""); setEntryDate(""); setEntryIcon("🧾");
     setEntryCategory(""); setEntryAccount(""); setEntryHasReminder(false); setEntryReminderDays(2);
-    setEntryIsRecurring(false); setEntryIsInstallment(false);
+    setEntryIsRecurring(false); setEntryRecurringFrequency("monthly"); setEntryIsInstallment(false);
     setEntryTotalAmount(""); setEntryPaidAmount(""); setIsCategorySelectorOpen(false); setIsIconSelectorOpen(false);
     setCategorySearchQuery(""); setCustomCategoryInput("");
     onClose();
@@ -199,6 +200,7 @@ export default function QuickAddModal({ onClose, triggerHaptic, triggerVictory, 
         hasReminder: entryHasReminder,
         reminderDays: entryHasReminder ? Number(entryReminderDays) : 0,
         isRecurring: entryIsRecurring,
+        recurringFrequency: entryIsRecurring ? entryRecurringFrequency : "monthly",
         isInstallment: entryIsInstallment,
         totalAmount: entryIsInstallment ? parseFloat(entryTotalAmount) || 0 : 0,
         paidAmount: entryIsInstallment ? parseFloat(entryPaidAmount) || 0 : 0,
@@ -468,11 +470,30 @@ export default function QuickAddModal({ onClose, triggerHaptic, triggerVictory, 
                       )}
                     </div>
 
-                    <div className="flex items-center justify-between">
-                      <span className="text-[11px] font-bold uppercase tracking-widest text-slate-500">Recurring Bill</span>
-                      <button onClick={() => { triggerHaptic(20); setEntryIsRecurring(!entryIsRecurring); }} className={`w-12 h-6 rounded-full transition-colors relative ${entryIsRecurring ? "bg-[#1877F2]" : "bg-slate-300 dark:bg-slate-700"}`}>
-                        <div className={`w-4 h-4 bg-white rounded-full absolute top-1 transition-transform ${entryIsRecurring ? "translate-x-7" : "translate-x-1"}`}></div>
-                      </button>
+                    {/* RECURRING BILL SECTION */}
+                    <div className="flex flex-col gap-2">
+                      <div className="flex items-center justify-between">
+                        <span className="text-[11px] font-bold uppercase tracking-widest text-slate-500">Recurring Bill</span>
+                        <button onClick={() => { triggerHaptic(20); setEntryIsRecurring(!entryIsRecurring); }} className={`w-12 h-6 rounded-full transition-colors relative ${entryIsRecurring ? "bg-[#1877F2]" : "bg-slate-300 dark:bg-slate-700"}`}>
+                          <div className={`w-4 h-4 bg-white rounded-full absolute top-1 transition-transform ${entryIsRecurring ? "translate-x-7" : "translate-x-1"}`}></div>
+                        </button>
+                      </div>
+
+                      {entryIsRecurring && (
+                        <div className="flex items-center justify-between pl-5 pr-1 py-1">
+                          <span className={`text-[10px] font-bold uppercase tracking-wider ${isDarkMode ? "text-slate-400" : "text-slate-500"}`}>Frequency</span>
+                          <select
+                            value={entryRecurringFrequency}
+                            onChange={(e) => setEntryRecurringFrequency(e.target.value)}
+                            className={`text-[10px] font-black uppercase tracking-wider px-3 py-1.5 rounded-xl border outline-none cursor-pointer transition-colors ${
+                              isDarkMode ? "bg-slate-800 border-slate-700 text-white" : "bg-slate-50 border-slate-200 text-slate-900"
+                            }`}
+                          >
+                            <option value="monthly">Monthly (Default)</option>
+                            <option value="annual">Annual</option>
+                          </select>
+                        </div>
+                      )}
                     </div>
 
                     <div className="flex items-center justify-between">

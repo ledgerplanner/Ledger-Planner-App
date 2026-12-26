@@ -44,26 +44,26 @@ export default function QuickAddModal({ onClose, triggerHaptic, triggerVictory, 
 
   const dateInputRef = useRef(null);
 
-  // EXPANDED UTILITY EMOJI MASTER ARRAY WITH CLOUD, ROBOT, PARKING & MODERN UTILITIES
+  // EXPANDED UTILITY EMOJI MASTER ARRAY WITH CAR WASH, AUTO, FOOD, MEDICAL & MODERN UTILITIES
   const categoryEmojis = [
     // Finance & Banking
     "💲", "💵", "💰", "🏦", "🏧", "💸", "💳", "💎", "📈", "🐖", "🧾", "🪙", "📊", "💱",
     // Stores & Shopping
     "🏪", "🛒", "🛍️", "📦", "🏷️", "🏬", "🎁",
     // Official, Business & Legal
-    "⚖️", "🛡️", "🏛️", "🏢", "💼", "🔒", "🔐", "📄", "📮", "📜",
+    "⚖️", "🛡️", "🏛️", "🏢", "💼", "🔒", "🔐", "📄", "📝", "📮", "📜",
     // Housing, Utilities & Household
-    "🏠", "🏡", "🔑", "⚡", "💡", "💧", "📶", "🔌", "🗑️", "🛋️", "🛏️", "🧹", "🌳", "🌲",
-    // Auto, Parking, Transit & Travel
-    "🅿️", "🚗", "⛽", "🛠️", "🧰", "🚕", "🚌", "🚆", "🛵", "🚲", "🛣️", "✈️", "⛵", "⚓", "🧳",
+    "🏠", "🏡", "🔑", "⚡", "💡", "🔥", "❄️", "💧", "📶", "🔌", "🗑️", "🧺", "🛋️", "🛏️", "🧹", "🌳", "🌲",
+    // Auto, Car Wash, Parking, Transit & Travel
+    "🅿️", "🚗", "🚙", "🫧", "⛽", "🛠️", "🧰", "🚚", "🚕", "🚌", "🚆", "🛵", "🚲", "🛣️", "✈️", "⛵", "⚓", "🧳",
     // Tech, AI, Cloud & Subscriptions
     "☁️", "🤖", "💻", "🖥️", "📱", "📡", "🌐", "💾", "🔋", "🎧", "📺", "🎮", "🍿", "🎟️", "🎵", "🎸",
     // Food & Dining
-    "🍕", "☕", "🍔", "🌮", "🍷", "🍺", "🍦", "🍩",
+    "🍕", "☕", "🍔", "🌮", "🥗", "🍣", "🍗", "🥪", "🥐", "🥤", "🧋", "🍷", "🍺", "🍦", "🍩",
     // Health, Wellness & Safety
-    "💊", "🏋️", "💇", "🩺", "🧘", "🧼", "🧯",
+    "💊", "🏥", "🦷", "🏋️", "💇", "🩺", "🧘", "🧼", "🧯",
     // Life & Living
-    "👶", "🐶", "🐾", "🎓", "💍", "🏖️", "🎯", "🚀"
+    "👶", "🐶", "🐾", "🎓", "📚", "🎨", "🎂", "💍", "🏖️", "🎯", "🚀"
   ];
 
   const closeButtonClass = `p-2 rounded-full transition-colors ${isDarkMode ? "text-slate-400 hover:text-white hover:bg-slate-800" : "text-slate-500 hover:text-slate-900 hover:bg-slate-100"}`;

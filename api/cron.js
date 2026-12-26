@@ -199,12 +199,15 @@ export default async function handler(req, res) {
       const paydayDoc = await db.collection(`users/${userDoc.id}/settings`).doc('paydayConfig').get();
       const paydayConfig = paydayDoc.exists ? paydayDoc.data() : null;
 
-      // Fetch Upcoming Unpaid Bills
+      // Fetch Upcoming Unpaid, Unarchived Bills
       const billsSnapshot = await db.collection(`users/${userDoc.id}/bills`)
         .where('isPaid', '==', false)
         .get();
       
-      const rawBills = billsSnapshot.docs.map(d => ({ id: d.id, ...d.data() }));
+      const rawBills = billsSnapshot.docs
+        .map(d => ({ id: d.id, ...d.data() }))
+        .filter(b => !b.isArchived);
+
       const unpaidBillsSorted = rawBills
         .map((b) => {
           const bMillis = parseLocalDateMillis(b.rawDate);
@@ -217,6 +220,7 @@ export default async function handler(req, res) {
             category: b.category || 'General',
             dueDate: b.fullDate || b.rawDate || 'TBD',
             rawDate: b.rawDate || '',
+            payday: b.payday || 'Unscheduled',
             daysUntilDue,
             isOverdue: Boolean(b.isOverdue || (daysUntilDue !== null && daysUntilDue < 0)),
             isRecurring: Boolean(b.isRecurring),
@@ -276,7 +280,7 @@ export default async function handler(req, res) {
 
       // === 2. ALERT #1: DUE NOW & OVERDUE BILLS (AM SWEEP TO PREVENT DUPLICATES) ===
       const urgentBills = unpaidBillsSorted.filter(
-        (b) => b.isOverdue || (b.daysUntilDue !== null && b.daysUntilDue <= 0)
+        (b) => b.isOverdue || b.payday === 'Due Now' || (b.daysUntilDue !== null && b.daysUntilDue <= 0)
       );
       const hasUrgentBill = urgentBills.length > 0;
 
@@ -450,9 +454,13 @@ export default async function handler(req, res) {
       }
 
       // === 7. ALERT #6: SMART CREDIT 7-DAY PASS PROMO (1ST & 15TH AM SWEEP + DIRECT OFFER SHORTCUT) ===
-      const payWeekBills = unpaidBillsSorted.filter(
-        (b) => b.isOverdue || (b.daysUntilDue !== null && b.daysUntilDue <= 7)
-      );
+      // Current Pay Week: ONLY Due Now + active Payday group (matching the Bills screen & api/briefing.js)
+      const activePaydayLabel = nextPaydayInfo ? nextPaydayInfo.label : null;
+      const payWeekBills = unpaidBillsSorted.filter((b) => {
+        if (b.payday === 'Due Now' || b.isOverdue) return true;
+        if (activePaydayLabel && b.payday === activePaydayLabel) return true;
+        return false;
+      });
       const payWeekUnpaidTotal = payWeekBills.reduce((sum, b) => sum + b.amount, 0);
       const payWeekSafeToSpend = liquidCash - payWeekUnpaidTotal;
 
@@ -523,7 +531,7 @@ STRICT ACCURACY & FORMATTING RULES:
 2. NEVER invent categories or guess what a merchant is. Use the exact bill name, category, dollar amount, and daysUntilDue provided.
 3. CURRENCY FORMATTING: Always place the minus sign BEFORE the dollar sign for negative amounts (e.g., "-$324.50", NEVER "$-324.50") and always include commas for thousands (e.g., "$1,444.00").
 4. ONLY set insightType to "SUBSCRIPTION ALERT" and urgency to "alert" if "Urgent Subscriptions Due Within 48 Hours" is non-empty OR "Overdue Or Due Today Bills" is non-empty OR "Pay Week Safe To Spend" is negative. Otherwise, set insightType to "BUDGET INSIGHT" and urgency to "normal".
-5. Focus your main insight on the CURRENT PAY WEEK (next 7 days + any overdue bills), while keeping the full month total as a calm secondary check. Do NOT treat a bill 8+ days away as an immediate emergency if Pay Week Safe To Spend is comfortably positive.
+5. Focus your main insight strictly on "Due Now + Active Payday" bills, while keeping the full month total as a calm secondary check. Do NOT treat a bill outside the active payday group as an immediate emergency if Pay Week Safe To Spend is comfortably positive.
 6. If the user has Open To-Do Tasks, briefly weave the task count or top task into either the summary or nextMove when helpful.
 
 STYLE & COPYWRITING RULES:
@@ -546,7 +554,7 @@ Mode: ${isEntrepreneurMode ? 'Entrepreneur / Creator Mode' : 'Standard Payday Mo
 
 EXACT VAULT SNAPSHOT:
 - Liquid Checking & Cash Balance: ${formatCurrency(liquidCash)}
-- Current Pay Week Unpaid Bills (Overdue + Next 7 Days): ${formatCurrency(payWeekUnpaidTotal)} (${payWeekBills.length} bill${payWeekBills.length === 1 ? '' : 's'})
+- Due Now + Active Payday Unpaid Bills (${activePaydayLabel || 'Due Now Only'}): ${formatCurrency(payWeekUnpaidTotal)} (${payWeekBills.length} bill${payWeekBills.length === 1 ? '' : 's'})
 - Pay Week Safe To Spend: ${formatCurrency(payWeekSafeToSpend)}
 - Remaining Unpaid Bills This Month (Secondary Check): ${formatCurrency(currentMonthUnpaidTotal)}
 - Full-Month True Safe To Spend: ${formatCurrency(trueSafeToSpend)}

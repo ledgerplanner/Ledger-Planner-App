@@ -14,7 +14,7 @@ export const useBriefingEngine = ({
   formatPaydayDateStr,
   isEntrepreneurMode = false
 }) => {
-  const { accounts, bills, transactions, paydayConfig, user } = useLedger();
+  const { accounts, bills, transactions, todos, paydayConfig, user } = useLedger();
 
   const [aiBriefing, setAiBriefing] = useState(null);
   const [isFetchingBriefing, setIsFetchingBriefing] = useState(false);
@@ -24,8 +24,7 @@ export const useBriefingEngine = ({
     const currentAlerts = [];
     const today = new Date(); 
     today.setHours(0, 0, 0, 0);
-    const currentMonthIdx = today.getMonth();
-    const currentYearIdx = today.getFullYear();
+    const msPerDay = 1000 * 60 * 60 * 24;
 
     // #7. System Update
     if (needsRefresh) {
@@ -61,7 +60,7 @@ export const useBriefingEngine = ({
       if (b.rawDate) {
         const bDate = new Date(b.rawDate);
         if (!isNaN(bDate.getTime())) {
-          const diffDays = Math.ceil((bDate - today) / (1000 * 60 * 60 * 24));
+          const diffDays = Math.ceil((bDate - today) / msPerDay);
           if (diffDays >= 0 && diffDays <= 2) {
             currentAlerts.push({
               id: `sub-${b.id}`, 
@@ -85,7 +84,7 @@ export const useBriefingEngine = ({
         const pdDate = new Date(config.date);
         if (!isNaN(pdDate.getTime())) {
           pdDate.setUTCHours(0, 0, 0, 0);
-          const diffDays = Math.ceil((pdDate - today) / (1000 * 60 * 60 * 24));
+          const diffDays = Math.ceil((pdDate - today) / msPerDay);
           
           // #10. Upcoming Payday
           if (diffDays >= 0 && diffDays <= 3) {
@@ -119,7 +118,7 @@ export const useBriefingEngine = ({
       }
     });
 
-    // #12. Safe Spending Alert (Aligned with Dashboard current-month Safe to Spend math)
+    // #12. Safe Spending Alert (Aligned with Current Pay Week math: overdue + next 7 days)
     const liquidCash = (accounts || [])
       .filter(
         (a) =>
@@ -129,20 +128,24 @@ export const useBriefingEngine = ({
       )
       .reduce((sum, acc) => sum + (Number(acc.balance) || 0), 0);
 
-    const currentMonthUnpaidBills = (dynamicBills || bills || []).filter((b) => {
+    const payWeekUnpaidBills = (dynamicBills || bills || []).filter((b) => {
       if (b.isPaid) return false;
       if (b.isOverdue) return true;
       if (!b.rawDate) return false;
       const parts = b.rawDate.split("-");
       if (parts.length !== 3) return false;
-      return (
-        parseInt(parts[1], 10) - 1 === currentMonthIdx &&
-        parseInt(parts[0], 10) === currentYearIdx
+      const billDateLocal = new Date(
+        parseInt(parts[0], 10),
+        parseInt(parts[1], 10) - 1,
+        parseInt(parts[2], 10)
       );
+      billDateLocal.setHours(0, 0, 0, 0);
+      const daysUntilDue = Math.round((billDateLocal - today) / msPerDay);
+      return daysUntilDue <= 7;
     });
 
-    const currentMonthBurn = currentMonthUnpaidBills.reduce((sum, b) => sum + (Number(b.amount) || 0), 0);
-    const safeToSpend = liquidCash - currentMonthBurn;
+    const payWeekBurn = payWeekUnpaidBills.reduce((sum, b) => sum + (Number(b.amount) || 0), 0);
+    const safeToSpend = liquidCash - payWeekBurn;
 
     if (safeToSpend < 100) {
       const isNegative = safeToSpend < 0;
@@ -157,7 +160,7 @@ export const useBriefingEngine = ({
         type: 'danger', 
         icon: <AlertCircle size={20} className="text-red-500" />,
         title: '🚨 Safe Spending Alert', 
-        message: `Available cash is critically low (${formattedAmount}).`,
+        message: `Available cash for this pay week is critically low (${formattedAmount}).`,
         time: 'ALERT', 
         action: () => { setIsNotificationsOpen(false); changeTab("home"); }
       });
@@ -239,6 +242,7 @@ export const useBriefingEngine = ({
           accounts,
           bills,
           transactions,
+          todos,
           paydayConfig,
           currentPeriod,
           localDateStr,
@@ -282,6 +286,7 @@ export const useBriefingEngine = ({
     accounts,
     bills,
     transactions,
+    todos,
     paydayConfig,
     currentPeriod,
     localDateStr,
@@ -308,6 +313,6 @@ export const useBriefingEngine = ({
       isLoading: isFetchingBriefing
     },
     refreshBriefing,
-    hasUnreadBriefing: isUnconsumedBriefing && !aiBriefing
+    hasUnreadBriefing: isUnconsumedBriefing
   };
 };

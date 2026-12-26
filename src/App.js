@@ -5,7 +5,7 @@ import {
 } from "lucide-react";
 
 // === FIREBASE INITIALIZATION ===
-import { auth, db, messaging, VAPID_KEY } from "./firebase";
+import { auth, db, messaging, getMessagingInstance, VAPID_KEY } from "./firebase";
 import { getToken, onMessage } from "firebase/messaging";
 import { 
   signInWithEmailAndPassword, createUserWithEmailAndPassword, 
@@ -323,9 +323,10 @@ function LedgerApp() {
       const permission = await Notification.requestPermission();
       if (permission === "granted") {
         setIsPushEnabled(true);
-        if (messaging && user && !isDemoMode) {
+        const msgInstance = typeof getMessagingInstance === "function" ? await getMessagingInstance() : messaging;
+        if (msgInstance && user && !isDemoMode) {
           const registration = await navigator.serviceWorker.ready;
-          const token = await getToken(messaging, { 
+          const token = await getToken(msgInstance, { 
             vapidKey: VAPID_KEY, 
             serviceWorkerRegistration: registration 
           });
@@ -648,6 +649,9 @@ function LedgerApp() {
         : 0;
 
       updatePayload.isRecurring = editEntryData.isRecurring || false;
+      updatePayload.recurringFrequency = editEntryData.isRecurring
+        ? (editEntryData.recurringFrequency === "annual" ? "annual" : "monthly")
+        : "monthly";
       updatePayload.isInstallment = editEntryData.isInstallment || false;
       if (editEntryData.isInstallment) {
         updatePayload.totalAmount = parseFloat(editEntryData.totalAmount) || 0;
@@ -771,7 +775,7 @@ function LedgerApp() {
 
   const handleFactoryReset = async () => {
     if (!isOnline && !isDemoMode) { triggerOfflineLock(); return; }
-    if (resetConfirm !== "RESET" || isDemoMode || isResetting) return;
+    if (resetConfirm.trim().toUpperCase() !== "RESET" || isDemoMode || isResetting) return;
     try {
       setIsResetting(true);
       setResetProgress(5);
@@ -853,10 +857,12 @@ function LedgerApp() {
               const year = Number(parts[0]);
               const monthIndex = Number(parts[1]) - 1;
               const originalDay = Number(parts[2]);
-              const targetMonthIndex = monthIndex + 1;
-              const maxDaysInTargetMonth = new Date(year, targetMonthIndex + 1, 0).getDate();
+              const isAnnual = b.recurringFrequency === "annual";
+              const targetYear = isAnnual ? year + 1 : year;
+              const targetMonthIndex = isAnnual ? monthIndex : monthIndex + 1;
+              const maxDaysInTargetMonth = new Date(targetYear, targetMonthIndex + 1, 0).getDate();
               const clampedDay = Math.min(originalDay, maxDaysInTargetMonth);
-              const nextDateObj = new Date(year, targetMonthIndex, clampedDay);
+              const nextDateObj = new Date(targetYear, targetMonthIndex, clampedDay);
               const nextDate = `${nextDateObj.getFullYear()}-${String(nextDateObj.getMonth() + 1).padStart(2, "0")}-${String(nextDateObj.getDate()).padStart(2, "0")}`;
 
               rolloverPromises.push(

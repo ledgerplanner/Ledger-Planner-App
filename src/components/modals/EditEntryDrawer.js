@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { X, Edit2, Calendar as CalendarIcon, ArrowDown, Trash2, CheckCircle2, BellRing } from "lucide-react";
+import { X, Edit2, Calendar as CalendarIcon, ArrowDown, Trash2, CheckCircle2, BellRing, RefreshCw } from "lucide-react";
 import { useLedger } from "../../context/LedgerContext";
 import { db } from "../../firebase";
 import { doc, deleteDoc, updateDoc } from "firebase/firestore";
@@ -10,19 +10,19 @@ const CATEGORY_EMOJIS = [
   // Stores & Shopping
   "🏪", "🛒", "🛍️", "📦", "🏷️", "🏬", "🎁",
   // Official, Business & Legal
-  "⚖️", "🛡️", "🏛️", "🏢", "💼", "🔒", "🔐", "📄", "📮", "📜",
+  "⚖️", "🛡️", "🏛️", "🏢", "💼", "🔒", "🔐", "📄", "📝", "📮", "📜",
   // Housing, Utilities & Household
-  "🏠", "🏡", "🔑", "⚡", "💡", "💧", "📶", "🔌", "🗑️", "🛋️", "🛏️", "🧹", "🌳", "🌲",
-  // Auto, Parking, Transit & Travel
-  "🅿️", "🚗", "⛽", "🛠️", "🧰", "🚕", "🚌", "🚆", "🛵", "🚲", "🛣️", "✈️", "⛵", "⚓", "🧳",
+  "🏠", "🏡", "🔑", "⚡", "💡", "🔥", "❄️", "💧", "📶", "🔌", "🗑️", "🧺", "🛋️", "🛏️", "🧹", "🌳", "🌲",
+  // Auto, Car Wash, Parking, Transit & Travel
+  "🅿️", "🚗", "🚙", "🫧", "⛽", "🛠️", "🧰", "🚚", "🚕", "🚌", "🚆", "🛵", "🚲", "🛣️", "✈️", "⛵", "⚓", "🧳",
   // Tech, AI, Cloud & Subscriptions
   "☁️", "🤖", "💻", "🖥️", "📱", "📡", "🌐", "💾", "🔋", "🎧", "📺", "🎮", "🍿", "🎟️", "🎵", "🎸",
   // Food & Dining
-  "🍕", "☕", "🍔", "🌮", "🍷", "🍺", "🍦", "🍩",
+  "🍕", "☕", "🍔", "🌮", "🥗", "🍣", "🍗", "🥪", "🥐", "🥤", "🧋", "🍷", "🍺", "🍦", "🍩",
   // Health, Wellness & Safety
-  "💊", "🏋️", "💇", "🩺", "🧘", "🧼", "🧯",
+  "💊", "🏥", "🦷", "🏋️", "💇", "🩺", "🧘", "🧼", "🧯",
   // Life & Living
-  "👶", "🐶", "🐾", "🎓", "💍", "🏖️", "🎯", "🚀"
+  "👶", "🐶", "🐾", "🎓", "📚", "🎨", "🎂", "💍", "🏖️", "🎯", "🚀"
 ];
 
 export default function EditEntryDrawer({
@@ -74,6 +74,11 @@ export default function EditEntryDrawer({
     return `${days} Days Before`;
   };
 
+  const getRecurringLabel = (entry) => {
+    if (!entry.isRecurring) return "Off";
+    return entry.recurringFrequency === "annual" ? "Annual" : "Monthly";
+  };
+
   const onSaveClick = async () => {
     if (isSaving || typeof handleSaveEntryEdit !== "function") return;
     setIsSaving(true);
@@ -121,6 +126,7 @@ export default function EditEntryDrawer({
                     hasReminder: selectedEntry.hasReminder !== false,
                     reminderDays: selectedEntry.reminderDays !== undefined ? Number(selectedEntry.reminderDays) : 2,
                     isRecurring: Boolean(selectedEntry.isRecurring),
+                    recurringFrequency: selectedEntry.recurringFrequency === "annual" ? "annual" : "monthly",
                     isInstallment: Boolean(selectedEntry.isInstallment),
                     totalAmount: selectedEntry.totalAmount !== undefined ? Number(selectedEntry.totalAmount).toFixed(2) : "",
                     paidAmount: selectedEntry.paidAmount !== undefined ? Number(selectedEntry.paidAmount).toFixed(2) : "",
@@ -181,6 +187,15 @@ export default function EditEntryDrawer({
                     <span className={`text-xs font-black flex items-center gap-1.5 ${isReminderActive ? "text-[#10B981]" : "text-slate-400"}`}>
                       <BellRing size={12} />
                       {getReminderLabel(selectedEntry)}
+                    </span>
+                  </div>
+                )}
+                {isBillEntry && (
+                  <div className={`flex justify-between py-2 border-b ${isDarkMode ? "border-slate-700" : "border-slate-200"}`}>
+                    <span className="text-[10px] font-bold uppercase tracking-widest text-slate-400">Recurring</span>
+                    <span className={`text-xs font-black flex items-center gap-1.5 ${selectedEntry.isRecurring ? "text-[#1877F2]" : "text-slate-400"}`}>
+                      <RefreshCw size={12} />
+                      {getRecurringLabel(selectedEntry)}
                     </span>
                   </div>
                 )}
@@ -420,22 +435,43 @@ export default function EditEntryDrawer({
                         )}
                       </div>
 
-                      <div className="flex items-center justify-between">
-                        <span className="text-[11px] font-bold uppercase tracking-widest text-slate-500">Recurring Bill</span>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setEditEntryData({ ...editEntryData, isRecurring: !editEntryData.isRecurring });
-                          }}
-                          className="w-12 h-6 rounded-full transition-colors relative bg-slate-300 dark:bg-slate-700"
-                          style={{ backgroundColor: editEntryData.isRecurring ? signatureColor : undefined }}
-                        >
-                          <div
-                            className={`w-4 h-4 bg-white rounded-full absolute top-1 transition-transform ${
-                              editEntryData.isRecurring ? "translate-x-7" : "translate-x-1"
-                            }`}
-                          ></div>
-                        </button>
+                      {/* RECURRING BILL SECTION */}
+                      <div className="flex flex-col gap-2">
+                        <div className="flex items-center justify-between">
+                          <span className="text-[11px] font-bold uppercase tracking-widest text-slate-500">Recurring Bill</span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditEntryData({ ...editEntryData, isRecurring: !editEntryData.isRecurring });
+                            }}
+                            className="w-12 h-6 rounded-full transition-colors relative bg-slate-300 dark:bg-slate-700"
+                            style={{ backgroundColor: editEntryData.isRecurring ? signatureColor : undefined }}
+                          >
+                            <div
+                              className={`w-4 h-4 bg-white rounded-full absolute top-1 transition-transform ${
+                                editEntryData.isRecurring ? "translate-x-7" : "translate-x-1"
+                              }`}
+                            ></div>
+                          </button>
+                        </div>
+
+                        {editEntryData.isRecurring && (
+                          <div className="flex items-center justify-between pl-5 pr-1 py-1">
+                            <span className={`text-[10px] font-bold uppercase tracking-wider ${isDarkMode ? "text-slate-400" : "text-slate-500"}`}>
+                              Frequency
+                            </span>
+                            <select
+                              value={editEntryData.recurringFrequency === "annual" ? "annual" : "monthly"}
+                              onChange={(e) => setEditEntryData({ ...editEntryData, recurringFrequency: e.target.value })}
+                              className={`text-[10px] font-black uppercase tracking-wider px-3 py-1.5 rounded-xl border outline-none cursor-pointer transition-colors ${
+                                isDarkMode ? "bg-slate-800 border-slate-700 text-white" : "bg-slate-50 border-slate-200 text-slate-900"
+                              }`}
+                            >
+                              <option value="monthly">Monthly (Default)</option>
+                              <option value="annual">Annual</option>
+                            </select>
+                          </div>
+                        )}
                       </div>
 
                       <div className="flex items-center justify-between">

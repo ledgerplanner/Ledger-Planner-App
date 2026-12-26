@@ -786,7 +786,7 @@ export default function Settings({
                   value={resetConfirm}
                   disabled={isResetting}
                   onChange={(e) => setResetConfirm(e.target.value)}
-                  className={`w-full py-3.5 px-4 rounded-xl font-black text-xs tracking-widest text-center uppercase focus:outline-none transition-all border mb-3 ${
+                  className={`w-full py-3.5 px-4 rounded-xl font-black text-xs tracking-widest text-center focus:outline-none transition-all border mb-3 ${
                     isDarkMode 
                       ? "bg-[#0F172A] border-slate-700/80 text-white focus:border-red-500" 
                       : "bg-white border-slate-200 text-slate-900 focus:border-red-400 shadow-inner"

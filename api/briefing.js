@@ -78,7 +78,7 @@ export default async function handler(req) {
     } = await req.json();
 
     const safeAccountsRaw = Array.isArray(accounts) ? accounts : [];
-    const safeBillsRaw = Array.isArray(bills) ? bills : [];
+    const safeBillsRaw = Array.isArray(bills) ? bills.filter((b) => !b.isArchived) : [];
     const safeTransactionsRaw = Array.isArray(transactions) ? transactions : [];
     const safeTodosRaw = Array.isArray(todos) ? todos : [];
 
@@ -120,66 +120,7 @@ export default async function handler(req) {
       0
     );
 
-    // 3. CHRONOLOGICAL UNPAID BILLS, PAY WEEK FOCUS & 48-HOUR SUBSCRIPTION RADAR
-    const unpaidBillsSorted = safeBillsRaw
-      .filter((b) => !b.isPaid)
-      .map((b) => {
-        const bMillis = parseLocalDateMillis(b.rawDate);
-        const daysUntilDue =
-          bMillis !== null ? Math.round((bMillis - todayMillis) / msPerDay) : null;
-        return {
-          name: b.name || 'Unnamed Bill',
-          numericAmount: Number(b.amount) || 0,
-          amount: formatCurrency(b.amount),
-          category: b.category || 'General',
-          dueDate: b.fullDate || b.rawDate || 'TBD',
-          rawDate: b.rawDate || '',
-          daysUntilDue,
-          isOverdue: Boolean(b.isOverdue || (daysUntilDue !== null && daysUntilDue < 0)),
-          isRecurring: Boolean(b.isRecurring),
-          isInstallment: Boolean(b.isInstallment)
-        };
-      })
-      .sort((a, b) => {
-        if (a.daysUntilDue === null) return 1;
-        if (b.daysUntilDue === null) return -1;
-        return a.daysUntilDue - b.daysUntilDue;
-      });
-
-    // Current Pay Week: overdue + due within the next 7 days
-    const payWeekBills = unpaidBillsSorted.filter(
-      (b) => b.isOverdue || (b.daysUntilDue !== null && b.daysUntilDue <= 7)
-    );
-    const payWeekUnpaidTotal = payWeekBills.reduce((sum, b) => sum + b.numericAmount, 0);
-    const payWeekSafeToSpend = totalLiquidCash - payWeekUnpaidTotal;
-
-    const currentMonthUnpaidTotal = safeBillsRaw
-      .filter((b) => !b.isPaid)
-      .filter((b) => {
-        const bMillis = parseLocalDateMillis(b.rawDate);
-        const daysUntilDue = bMillis !== null ? Math.round((bMillis - todayMillis) / msPerDay) : null;
-        if (b.isOverdue || (daysUntilDue !== null && daysUntilDue < 0)) return true;
-        if (!b.rawDate) return false;
-        const parts = b.rawDate.split('-');
-        if (parts.length !== 3) return false;
-        return (
-          parseInt(parts[1], 10) - 1 === currentMonthIdx &&
-          parseInt(parts[0], 10) === currentYearIdx
-        );
-      })
-      .reduce((sum, b) => sum + (Number(b.amount) || 0), 0);
-
-    const trueSafeToSpend = totalLiquidCash - currentMonthUnpaidTotal;
-
-    const urgentSubscriptions = unpaidBillsSorted.filter(
-      (b) => b.isRecurring && b.daysUntilDue !== null && b.daysUntilDue >= 0 && b.daysUntilDue <= 2
-    );
-
-    const overdueOrDueTodayBills = unpaidBillsSorted.filter(
-      (b) => b.isOverdue || (b.daysUntilDue !== null && b.daysUntilDue <= 0)
-    );
-
-    // 4. NEXT PAYDAY COUNTDOWN & RUNWAY
+    // 3. NEXT PAYDAY COUNTDOWN & ACTIVE PAYDAY GROUP
     let nextPaydayInfo = null;
     if (!isEntrepreneurMode && paydayConfig && typeof paydayConfig === 'object') {
       const upcomingPaydays = ['Payday 1', 'Payday 2', 'Payday 3', 'Payday 4', 'Payday 5']
@@ -204,6 +145,66 @@ export default async function handler(req) {
         nextPaydayInfo = upcomingPaydays[0];
       }
     }
+
+    // 4. CHRONOLOGICAL UNPAID BILLS, DUE NOW + ACTIVE PAYDAY & 48-HOUR SUBSCRIPTION RADAR
+    const unpaidBillsSorted = safeBillsRaw
+      .filter((b) => !b.isPaid && !b.isArchived)
+      .map((b) => {
+        const bMillis = parseLocalDateMillis(b.rawDate);
+        const daysUntilDue =
+          bMillis !== null ? Math.round((bMillis - todayMillis) / msPerDay) : null;
+        return {
+          name: b.name || 'Unnamed Bill',
+          numericAmount: Number(b.amount) || 0,
+          amount: formatCurrency(b.amount),
+          category: b.category || 'General',
+          dueDate: b.fullDate || b.rawDate || 'TBD',
+          rawDate: b.rawDate || '',
+          payday: b.payday || 'Unscheduled',
+          daysUntilDue,
+          isOverdue: Boolean(b.isOverdue || (daysUntilDue !== null && daysUntilDue < 0)),
+          isRecurring: Boolean(b.isRecurring),
+          isInstallment: Boolean(b.isInstallment)
+        };
+      })
+      .sort((a, b) => {
+        if (a.daysUntilDue === null) return 1;
+        if (b.daysUntilDue === null) return -1;
+        return a.daysUntilDue - b.daysUntilDue;
+      });
+
+    // Current Pay Week: ONLY Due Now + active Payday group (matching the Bills screen exactly)
+    const activePaydayLabel = nextPaydayInfo ? nextPaydayInfo.label : null;
+    const payWeekBills = unpaidBillsSorted.filter((b) => {
+      if (b.payday === 'Due Now' || b.isOverdue) return true;
+      if (activePaydayLabel && b.payday === activePaydayLabel) return true;
+      return false;
+    });
+    const payWeekUnpaidTotal = payWeekBills.reduce((sum, b) => sum + b.numericAmount, 0);
+    const payWeekSafeToSpend = totalLiquidCash - payWeekUnpaidTotal;
+
+    const currentMonthUnpaidTotal = unpaidBillsSorted
+      .filter((b) => {
+        if (b.isOverdue) return true;
+        if (!b.rawDate) return false;
+        const parts = b.rawDate.split('-');
+        if (parts.length !== 3) return false;
+        return (
+          parseInt(parts[1], 10) - 1 === currentMonthIdx &&
+          parseInt(parts[0], 10) === currentYearIdx
+        );
+      })
+      .reduce((sum, b) => sum + b.numericAmount, 0);
+
+    const trueSafeToSpend = totalLiquidCash - currentMonthUnpaidTotal;
+
+    const urgentSubscriptions = unpaidBillsSorted.filter(
+      (b) => b.isRecurring && b.daysUntilDue !== null && b.daysUntilDue >= 0 && b.daysUntilDue <= 2
+    );
+
+    const overdueOrDueTodayBills = unpaidBillsSorted.filter(
+      (b) => b.isOverdue || b.payday === 'Due Now' || (b.daysUntilDue !== null && b.daysUntilDue <= 0)
+    );
 
     const dailySpendingAllowance =
       nextPaydayInfo && nextPaydayInfo.daysAway > 0
@@ -258,7 +259,7 @@ STRICT ACCURACY & FORMATTING RULES:
 2. NEVER invent categories or guess what a merchant is. Use the exact bill name, category, dollar amount, and daysUntilDue provided.
 3. CURRENCY FORMATTING: Always place the minus sign BEFORE the dollar sign for negative amounts (e.g., "-$324.50", NEVER "$-324.50") and always include commas for thousands (e.g., "$1,444.00").
 4. ONLY set insightType to "SUBSCRIPTION ALERT" and urgency to "alert" if "Urgent Subscriptions Due Within 48 Hours" is non-empty OR "Overdue Or Due Today Bills" is non-empty OR "Pay Week Safe To Spend" is negative. Otherwise, set insightType to "BUDGET INSIGHT" and urgency to "normal".
-5. Focus your main insight on the CURRENT PAY WEEK (next 7 days + any overdue bills), while keeping the full month total as a calm secondary check. Do NOT treat a bill 8+ days away as an immediate emergency if Pay Week Safe To Spend is comfortably positive.
+5. Focus your main insight strictly on "Due Now + Active Payday" bills, while keeping the full month total as a calm secondary check. Do NOT treat a bill outside the active payday group as an immediate emergency if Pay Week Safe To Spend is comfortably positive.
 6. If the user has Open To-Do Tasks, briefly weave the task count or top task into either the summary or nextMove when helpful.
 
 STYLE & COPYWRITING RULES:
@@ -281,7 +282,7 @@ Mode: ${isEntrepreneurMode ? 'Entrepreneur / Creator Mode' : 'Standard Payday Mo
 
 EXACT VAULT SNAPSHOT:
 - Liquid Checking & Cash Balance: ${formatCurrency(totalLiquidCash)} (${JSON.stringify(liquidCashAccounts.map((a) => ({ name: a.name, balance: formatCurrency(a.balance) })))})
-- Current Pay Week Unpaid Bills (Overdue + Next 7 Days): ${formatCurrency(payWeekUnpaidTotal)} (${payWeekBills.length} bill${payWeekBills.length === 1 ? '' : 's'})
+- Due Now + Active Payday Unpaid Bills (${activePaydayLabel || 'Due Now Only'}): ${formatCurrency(payWeekUnpaidTotal)} (${payWeekBills.length} bill${payWeekBills.length === 1 ? '' : 's'})
 - Pay Week Safe To Spend: ${formatCurrency(payWeekSafeToSpend)}
 - Remaining Unpaid Bills This Month (Secondary Check): ${formatCurrency(currentMonthUnpaidTotal)}
 - Full-Month True Safe To Spend: ${formatCurrency(trueSafeToSpend)}

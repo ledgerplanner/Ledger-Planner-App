@@ -67,6 +67,7 @@ export default async function handler(req) {
       accounts,
       bills,
       transactions,
+      todos,
       paydayConfig,
       currentPeriod,
       localDateStr,
@@ -79,6 +80,13 @@ export default async function handler(req) {
     const safeAccountsRaw = Array.isArray(accounts) ? accounts : [];
     const safeBillsRaw = Array.isArray(bills) ? bills : [];
     const safeTransactionsRaw = Array.isArray(transactions) ? transactions : [];
+    const safeTodosRaw = Array.isArray(todos) ? todos : [];
+
+    // Open (unchecked) To-Do tasks
+    const incompleteTodos = safeTodosRaw
+      .filter((t) => !t.isCompleted)
+      .map((t) => (typeof t === 'string' ? t : t.text || t.title || 'Task'))
+      .filter(Boolean);
 
     // 1. EXACT CALENDAR ANCHOR (USER LOCAL TIMEZONE)
     const todayMillis = parseLocalDateMillis(localDateStr) ?? Date.UTC(
@@ -112,7 +120,7 @@ export default async function handler(req) {
       0
     );
 
-    // 3. CHRONOLOGICAL UNPAID BILLS & 48-HOUR SUBSCRIPTION RADAR
+    // 3. CHRONOLOGICAL UNPAID BILLS, PAY WEEK FOCUS & 48-HOUR SUBSCRIPTION RADAR
     const unpaidBillsSorted = safeBillsRaw
       .filter((b) => !b.isPaid)
       .map((b) => {
@@ -121,6 +129,7 @@ export default async function handler(req) {
           bMillis !== null ? Math.round((bMillis - todayMillis) / msPerDay) : null;
         return {
           name: b.name || 'Unnamed Bill',
+          numericAmount: Number(b.amount) || 0,
           amount: formatCurrency(b.amount),
           category: b.category || 'General',
           dueDate: b.fullDate || b.rawDate || 'TBD',
@@ -136,6 +145,13 @@ export default async function handler(req) {
         if (b.daysUntilDue === null) return -1;
         return a.daysUntilDue - b.daysUntilDue;
       });
+
+    // Current Pay Week: overdue + due within the next 7 days
+    const payWeekBills = unpaidBillsSorted.filter(
+      (b) => b.isOverdue || (b.daysUntilDue !== null && b.daysUntilDue <= 7)
+    );
+    const payWeekUnpaidTotal = payWeekBills.reduce((sum, b) => sum + b.numericAmount, 0);
+    const payWeekSafeToSpend = totalLiquidCash - payWeekUnpaidTotal;
 
     const currentMonthUnpaidTotal = safeBillsRaw
       .filter((b) => !b.isPaid)
@@ -191,7 +207,7 @@ export default async function handler(req) {
 
     const dailySpendingAllowance =
       nextPaydayInfo && nextPaydayInfo.daysAway > 0
-        ? Math.max(0, trueSafeToSpend) / nextPaydayInfo.daysAway
+        ? Math.max(0, payWeekSafeToSpend) / nextPaydayInfo.daysAway
         : null;
 
     // 5. RECENT TRANSACTIONS SUMMARY (FOR EVENING RECAP)
@@ -241,15 +257,16 @@ STRICT ACCURACY & FORMATTING RULES:
 1. NEVER recommend paying routine bills or subscriptions from Savings Goals or Credit/Borrow/Loan accounts. Only Checking/Cash accounts pay bills.
 2. NEVER invent categories or guess what a merchant is. Use the exact bill name, category, dollar amount, and daysUntilDue provided.
 3. CURRENCY FORMATTING: Always place the minus sign BEFORE the dollar sign for negative amounts (e.g., "-$324.50", NEVER "$-324.50") and always include commas for thousands (e.g., "$1,444.00").
-4. ONLY set insightType to "SUBSCRIPTION ALERT" and urgency to "alert" if "Urgent Subscriptions Due Within 48 Hours" is non-empty OR "Overdue Or Due Today Bills" is non-empty OR "True Safe To Spend" is negative. Otherwise, set insightType to "BUDGET INSIGHT" and urgency to "normal".
-5. Do NOT treat a bill 4+ days away as an immediate emergency if True Safe To Spend is comfortably positive.
+4. ONLY set insightType to "SUBSCRIPTION ALERT" and urgency to "alert" if "Urgent Subscriptions Due Within 48 Hours" is non-empty OR "Overdue Or Due Today Bills" is non-empty OR "Pay Week Safe To Spend" is negative. Otherwise, set insightType to "BUDGET INSIGHT" and urgency to "normal".
+5. Focus your main insight on the CURRENT PAY WEEK (next 7 days + any overdue bills), while keeping the full month total as a calm secondary check. Do NOT treat a bill 8+ days away as an immediate emergency if Pay Week Safe To Spend is comfortably positive.
+6. If the user has Open To-Do Tasks, briefly weave the task count or top task into either the summary or nextMove when helpful.
 
 STYLE & COPYWRITING RULES:
 - BANNED PHRASES: Never use corporate buzzwords like "operating capital", "functional operational baseline", "near-term obligations", "defensive posture", "liquidity assessment", "telemetry", or "is sitting at". Write like a sharp, clear-headed human advisor.
 - TITLE: Must be 2 to 4 punchy words maximum so it fits on a single line (e.g., "Strong Runway Ahead", "Netflix Auto-Draft Tomorrow", "Tight Cash Before Payday").
 - SUMMARY: Maximum 2 short, punchy sentences citing exact dollar figures from the snapshot. Get straight to the numbers without filler openings.
-  - If Window is AM: Highlight available cash vs. upcoming bills, Safe to Spend, and daily allowance until payday.
-  - If Window is PM: Highlight today's spending or cash position, remaining unpaid bills this month, and readiness for tomorrow.
+  - If Window is AM: Highlight available cash vs. this pay week's bills, Pay Week Safe to Spend, and daily allowance until payday (plus open To-Do count if any).
+  - If Window is PM: Highlight today's spending or cash position, remaining unpaid bills for the pay week/month, and readiness for tomorrow.
 - NEXT MOVE: 1 crisp, actionable sentence (under 20 words) telling the user the single smartest step right now.
 - BODY: Combine the summary and nextMove cleanly into one smooth paragraph for fallback compatibility.
 
@@ -264,15 +281,18 @@ Mode: ${isEntrepreneurMode ? 'Entrepreneur / Creator Mode' : 'Standard Payday Mo
 
 EXACT VAULT SNAPSHOT:
 - Liquid Checking & Cash Balance: ${formatCurrency(totalLiquidCash)} (${JSON.stringify(liquidCashAccounts.map((a) => ({ name: a.name, balance: formatCurrency(a.balance) })))})
-- Remaining Unpaid Bills This Month: ${formatCurrency(currentMonthUnpaidTotal)}
-- True Safe To Spend: ${formatCurrency(trueSafeToSpend)}
+- Current Pay Week Unpaid Bills (Overdue + Next 7 Days): ${formatCurrency(payWeekUnpaidTotal)} (${payWeekBills.length} bill${payWeekBills.length === 1 ? '' : 's'})
+- Pay Week Safe To Spend: ${formatCurrency(payWeekSafeToSpend)}
+- Remaining Unpaid Bills This Month (Secondary Check): ${formatCurrency(currentMonthUnpaidTotal)}
+- Full-Month True Safe To Spend: ${formatCurrency(trueSafeToSpend)}
 - Next Scheduled Payday: ${nextPaydayInfo ? `${nextPaydayInfo.label} on ${nextPaydayInfo.date} (in ${nextPaydayInfo.daysAway} days, expected +${nextPaydayInfo.expectedIncome})` : 'None scheduled'}
 - Daily Spending Allowance Until Payday: ${dailySpendingAllowance !== null ? `${formatCurrency(dailySpendingAllowance)}/day` : 'N/A'}
+- Open To-Do Tasks: ${incompleteTodos.length} (${JSON.stringify(incompleteTodos.slice(0, 5))})
 - Savings Goals (DO NOT USE FOR BILLS): ${JSON.stringify(savingsGoalAccounts.map((g) => ({ name: g.name, balance: formatCurrency(g.balance) })))}
 - Credit / Borrow / Other Accounts (DO NOT USE FOR BILLS): ${JSON.stringify(otherOrCreditAccounts.map((c) => ({ name: c.name, type: c.type, balance: formatCurrency(c.balance) })))}
-- Urgent Subscriptions Due Within 48 Hours: ${JSON.stringify(urgentSubscriptions)}
-- Overdue Or Due Today Bills: ${JSON.stringify(overdueOrDueTodayBills)}
-- Next 5 Chronological Unpaid Bills: ${JSON.stringify(unpaidBillsSorted.slice(0, 5))}
+- Urgent Subscriptions Due Within 48 Hours: ${JSON.stringify(urgentSubscriptions.map(({ numericAmount, ...rest }) => rest))}
+- Overdue Or Due Today Bills: ${JSON.stringify(overdueOrDueTodayBills.map(({ numericAmount, ...rest }) => rest))}
+- Next 5 Chronological Unpaid Bills: ${JSON.stringify(unpaidBillsSorted.slice(0, 5).map(({ numericAmount, ...rest }) => rest))}
 - Recent Activity Transactions: ${JSON.stringify(recentTransactions)}`;
 
     const geminiEndpoint = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${apiKey}`;
@@ -285,6 +305,7 @@ EXACT VAULT SNAPSHOT:
         parts: [{ text: systemInstruction }]
       },
       generationConfig: {
+        temperature: 0.1,
         maxOutputTokens: 2048,
         responseMimeType: 'application/json',
         responseSchema: {

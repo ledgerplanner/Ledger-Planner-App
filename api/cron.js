@@ -240,6 +240,12 @@ export default async function handler(req, res) {
         .where('isCompleted', '==', false)
         .get();
       const incompleteTodoCount = todosSnapshot.size;
+      const incompleteTodos = todosSnapshot.docs
+        .map(d => {
+          const t = d.data();
+          return t.text || t.title || 'Task';
+        })
+        .filter(Boolean);
 
       // Fetch Recent Transactions
       const txSnapshot = await db.collection(`users/${userDoc.id}/transactions`)
@@ -444,6 +450,12 @@ export default async function handler(req, res) {
       }
 
       // === 7. ALERT #6: SMART CREDIT 7-DAY PASS PROMO (1ST & 15TH AM SWEEP + DIRECT OFFER SHORTCUT) ===
+      const payWeekBills = unpaidBillsSorted.filter(
+        (b) => b.isOverdue || (b.daysUntilDue !== null && b.daysUntilDue <= 7)
+      );
+      const payWeekUnpaidTotal = payWeekBills.reduce((sum, b) => sum + b.amount, 0);
+      const payWeekSafeToSpend = liquidCash - payWeekUnpaidTotal;
+
       const currentMonthUnpaidTotal = unpaidBillsSorted
         .filter((b) => {
           if (b.isOverdue) return true;
@@ -486,7 +498,7 @@ export default async function handler(req, res) {
 
       const dailySpendingAllowance =
         nextPaydayInfo && nextPaydayInfo.daysAway > 0
-          ? Math.max(0, trueSafeToSpend) / nextPaydayInfo.daysAway
+          ? Math.max(0, payWeekSafeToSpend) / nextPaydayInfo.daysAway
           : null;
 
       const isVaultEmpty = accounts.length === 0 && rawBills.length === 0 && safeTransactions.length === 0;
@@ -510,15 +522,16 @@ STRICT ACCURACY & FORMATTING RULES:
 1. NEVER recommend paying routine bills or subscriptions from Savings Goals or Credit/Borrow/Loan accounts. Only Checking/Cash accounts pay bills.
 2. NEVER invent categories or guess what a merchant is. Use the exact bill name, category, dollar amount, and daysUntilDue provided.
 3. CURRENCY FORMATTING: Always place the minus sign BEFORE the dollar sign for negative amounts (e.g., "-$324.50", NEVER "$-324.50") and always include commas for thousands (e.g., "$1,444.00").
-4. ONLY set insightType to "SUBSCRIPTION ALERT" and urgency to "alert" if "Urgent Subscriptions Due Within 48 Hours" is non-empty OR "Overdue Or Due Today Bills" is non-empty OR "True Safe To Spend" is negative. Otherwise, set insightType to "BUDGET INSIGHT" and urgency to "normal".
-5. Do NOT treat a bill 4+ days away as an immediate emergency if True Safe To Spend is comfortably positive.
+4. ONLY set insightType to "SUBSCRIPTION ALERT" and urgency to "alert" if "Urgent Subscriptions Due Within 48 Hours" is non-empty OR "Overdue Or Due Today Bills" is non-empty OR "Pay Week Safe To Spend" is negative. Otherwise, set insightType to "BUDGET INSIGHT" and urgency to "normal".
+5. Focus your main insight on the CURRENT PAY WEEK (next 7 days + any overdue bills), while keeping the full month total as a calm secondary check. Do NOT treat a bill 8+ days away as an immediate emergency if Pay Week Safe To Spend is comfortably positive.
+6. If the user has Open To-Do Tasks, briefly weave the task count or top task into either the summary or nextMove when helpful.
 
 STYLE & COPYWRITING RULES:
 - BANNED PHRASES: Never use corporate buzzwords like "operating capital", "functional operational baseline", "near-term obligations", "defensive posture", "liquidity assessment", "telemetry", or "is sitting at". Write like a sharp, clear-headed human advisor.
 - TITLE: Must be 2 to 4 punchy words maximum so it fits on a single line (e.g., "Strong Runway Ahead", "Netflix Auto-Draft Tomorrow", "Tight Cash Before Payday").
 - SUMMARY: Maximum 2 short, punchy sentences citing exact dollar figures from the snapshot. Get straight to the numbers without filler openings.
-  - If Window is AM: Highlight available cash vs. upcoming bills, Safe to Spend, and daily allowance until payday.
-  - If Window is PM: Highlight today's spending or cash position, remaining unpaid bills this month, and readiness for tomorrow.
+  - If Window is AM: Highlight available cash vs. this pay week's bills, Pay Week Safe to Spend, and daily allowance until payday (plus open To-Do count if any).
+  - If Window is PM: Highlight today's spending or cash position, remaining unpaid bills for the pay week/month, and readiness for tomorrow.
 - NEXT MOVE: 1 crisp, actionable sentence (under 20 words) telling the user the single smartest step right now.
 - BODY: Combine the summary and nextMove cleanly into one smooth paragraph for fallback compatibility.
 
@@ -533,10 +546,13 @@ Mode: ${isEntrepreneurMode ? 'Entrepreneur / Creator Mode' : 'Standard Payday Mo
 
 EXACT VAULT SNAPSHOT:
 - Liquid Checking & Cash Balance: ${formatCurrency(liquidCash)}
-- Remaining Unpaid Bills This Month: ${formatCurrency(currentMonthUnpaidTotal)}
-- True Safe To Spend: ${formatCurrency(trueSafeToSpend)}
+- Current Pay Week Unpaid Bills (Overdue + Next 7 Days): ${formatCurrency(payWeekUnpaidTotal)} (${payWeekBills.length} bill${payWeekBills.length === 1 ? '' : 's'})
+- Pay Week Safe To Spend: ${formatCurrency(payWeekSafeToSpend)}
+- Remaining Unpaid Bills This Month (Secondary Check): ${formatCurrency(currentMonthUnpaidTotal)}
+- Full-Month True Safe To Spend: ${formatCurrency(trueSafeToSpend)}
 - Next Scheduled Payday: ${nextPaydayInfo ? `${nextPaydayInfo.label} on ${nextPaydayInfo.date} (in ${nextPaydayInfo.daysAway} days, expected +${nextPaydayInfo.expectedIncome})` : 'None scheduled'}
 - Daily Spending Allowance Until Payday: ${dailySpendingAllowance !== null ? `${formatCurrency(dailySpendingAllowance)}/day` : 'N/A'}
+- Open To-Do Tasks: ${incompleteTodoCount} (${JSON.stringify(incompleteTodos.slice(0, 5))})
 - Urgent Subscriptions Due Within 48 Hours: ${JSON.stringify(urgentSubscriptions.map(b => ({ name: b.name, amount: b.formattedAmount, daysUntilDue: b.daysUntilDue })))}
 - Overdue Or Due Today Bills: ${JSON.stringify(urgentBills.map(b => ({ name: b.name, amount: b.formattedAmount, daysUntilDue: b.daysUntilDue })))}
 - Next 5 Chronological Unpaid Bills: ${JSON.stringify(unpaidBillsSorted.slice(0, 5).map(b => ({ name: b.name, amount: b.formattedAmount, dueDate: b.dueDate, daysUntilDue: b.daysUntilDue })))}

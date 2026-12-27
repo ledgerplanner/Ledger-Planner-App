@@ -9,6 +9,31 @@ import { doc, getDoc, updateDoc, setDoc } from "firebase/firestore";
 import { db } from "../firebase";
 import { useLedger } from "../context/LedgerContext";
 
+const DirectoryRow = ({ icon: Icon, title, description, colorClass, targetView, isDarkMode, onSelect }) => (
+  <button
+    type="button"
+    onClick={() => onSelect(targetView)}
+    className={`w-full flex items-center p-4 rounded-[1.5rem] border text-left transition-all active:scale-[0.99] gap-4 mb-3 ${
+      isDarkMode 
+        ? "bg-slate-800/40 border-slate-700/50 hover:bg-slate-800/80" 
+        : "bg-white border-slate-200 hover:bg-slate-50/80 shadow-[0_4px_20px_rgba(0,0,0,0.04)]"
+    }`}
+  >
+    <div className={`p-3 rounded-2xl shrink-0 ${isDarkMode ? "bg-slate-900/60" : "bg-slate-50"} ${colorClass}`}>
+      <Icon size={20} strokeWidth={2.5} />
+    </div>
+    <div className="flex-1 min-w-0">
+      <h4 className={`text-xs font-black uppercase tracking-wider truncate ${isDarkMode ? "text-slate-200" : "text-slate-800"}`}>
+        {title}
+      </h4>
+      <p className={`text-[10px] font-bold mt-1 leading-snug truncate ${isDarkMode ? "text-slate-400" : "text-slate-500"}`}>
+        {description}
+      </p>
+    </div>
+    <ChevronRight size={16} className={isDarkMode ? "text-slate-600" : "text-slate-300"} strokeWidth={2.5} />
+  </button>
+);
+
 export default function Settings({
   userName,
   user,
@@ -207,30 +232,6 @@ export default function Settings({
     isDarkMode ? "text-slate-400 hover:text-white hover:bg-slate-800" : "text-slate-500 hover:text-slate-900 hover:bg-slate-100"
   }`;
 
-  const DirectoryRow = ({ icon: Icon, title, description, colorClass, targetView }) => (
-    <button
-      onClick={() => setActiveView(targetView)}
-      className={`w-full flex items-center p-4 rounded-[1.5rem] border text-left transition-all active:scale-[0.99] gap-4 mb-3 ${
-        isDarkMode 
-          ? "bg-slate-800/40 border-slate-700/50 hover:bg-slate-800/80" 
-          : "bg-white border-slate-200 hover:bg-slate-50/80 shadow-[0_4px_20px_rgba(0,0,0,0.04)]"
-      }`}
-    >
-      <div className={`p-3 rounded-2xl shrink-0 ${isDarkMode ? "bg-slate-900/60" : "bg-slate-50"} ${colorClass}`}>
-        <Icon size={20} strokeWidth={2.5} />
-      </div>
-      <div className="flex-1 min-w-0">
-        <h4 className={`text-xs font-black uppercase tracking-wider truncate ${isDarkMode ? "text-slate-200" : "text-slate-800"}`}>
-          {title}
-        </h4>
-        <p className={`text-[10px] font-bold mt-1 leading-snug truncate ${isDarkMode ? "text-slate-400" : "text-slate-500"}`}>
-          {description}
-        </p>
-      </div>
-      <ChevronRight size={16} className={isDarkMode ? "text-slate-600" : "text-slate-300"} strokeWidth={2.5} />
-    </button>
-  );
-
   const notificationToggleItems = [
     {
       key: "bills",
@@ -270,11 +271,11 @@ export default function Settings({
               <Shield size={16} style={{ color: signatureColor }} strokeWidth={2.5} /> Settings Vault
             </h3>
           ) : (
-            <button onClick={() => !isResetting && setActiveView("main")} disabled={isResetting} className={`flex items-center gap-1.5 text-xs font-black uppercase tracking-widest transition-colors ${isDarkMode ? "text-slate-400 hover:text-white" : "text-slate-500 hover:text-slate-900"} ${isResetting ? "opacity-50 cursor-not-allowed" : ""}`}>
+            <button type="button" onClick={() => !isResetting && setActiveView("main")} disabled={isResetting} className={`flex items-center gap-1.5 text-xs font-black uppercase tracking-widest transition-colors ${isDarkMode ? "text-slate-400 hover:text-white" : "text-slate-500 hover:text-slate-900"} ${isResetting ? "opacity-50 cursor-not-allowed" : ""}`}>
               <ChevronLeft size={16} strokeWidth={2.5} /> Back to Settings Vault
             </button>
           )}
-          <button onClick={() => !isResetting && setIsSettingsOpen(false)} disabled={isResetting} className={`${closeButtonClass} ${isResetting ? "opacity-50 cursor-not-allowed" : ""}`}>
+          <button type="button" onClick={() => !isResetting && setIsSettingsOpen(false)} disabled={isResetting} className={`${closeButtonClass} ${isResetting ? "opacity-50 cursor-not-allowed" : ""}`}>
             <X size={18} strokeWidth={2.5} />
           </button>
         </div>
@@ -303,6 +304,7 @@ export default function Settings({
                     </div>
                   </div>
                   <button 
+                    type="button"
                     onClick={() => openGlobalAction("Subscription Portal", "Establishing secure handshakes to billing validation channels...", "Close", false, () => {}, true)}
                     className={`px-4 py-2.5 rounded-xl text-[10px] font-black uppercase tracking-widest border transition-all active:scale-95 shadow-sm ${
                       isDarkMode 
@@ -326,6 +328,8 @@ export default function Settings({
                 description="Setup, More Tutorials Coming Soon..." 
                 colorClass="text-pink-500" 
                 targetView="tutorials" 
+                isDarkMode={isDarkMode}
+                onSelect={setActiveView}
               />
               <DirectoryRow 
                 icon={User} 
@@ -333,6 +337,8 @@ export default function Settings({
                 description="Display Name, Set Birthday" 
                 colorClass="text-blue-500" 
                 targetView="profile" 
+                isDarkMode={isDarkMode}
+                onSelect={setActiveView}
               />
               <DirectoryRow 
                 icon={Palette} 
@@ -340,6 +346,8 @@ export default function Settings({
                 description="Theme Color, Currency, Income & Alerts" 
                 colorClass="text-orange-500" 
                 targetView="personalization" 
+                isDarkMode={isDarkMode}
+                onSelect={setActiveView}
               />
               
               <DirectoryRow 
@@ -348,6 +356,8 @@ export default function Settings({
                 description="Credit Score Offer, More Offers" 
                 colorClass="text-purple-500" 
                 targetView="offers" 
+                isDarkMode={isDarkMode}
+                onSelect={setActiveView}
               />
 
               <DirectoryRow 
@@ -356,6 +366,8 @@ export default function Settings({
                 description="Data Downloads, Support, Factory Reset" 
                 colorClass="text-emerald-500" 
                 targetView="security" 
+                isDarkMode={isDarkMode}
+                onSelect={setActiveView}
               />
             </div>
           )}
@@ -372,6 +384,7 @@ export default function Settings({
                 </label>
                 <div className="flex flex-col gap-2.5">
                   <button 
+                    type="button"
                     onClick={() => {
                       setIsSettingsOpen(false);
                       if (startTour) startTour();
@@ -414,6 +427,7 @@ export default function Settings({
                     }`} 
                   />
                   <button 
+                    type="button"
                     onClick={() => {
                       if (handleUpdateDisplayName) handleUpdateDisplayName(editName);
                       openGlobalAction("Display Name Updated", "Your name has been successfully updated.", "Close", false, () => {}, true);
@@ -458,6 +472,7 @@ export default function Settings({
                     />
                   </div>
                   <button 
+                    type="button"
                     onClick={() => handleUpdateBirthday(editBirthday)}
                     disabled={!editBirthday}
                     className="w-full py-3 rounded-xl text-[10px] font-black uppercase tracking-widest text-white transition-all active:scale-[0.98]"
@@ -483,6 +498,7 @@ export default function Settings({
                 <div className="grid grid-cols-6 gap-2">
                   {premiumPalette.map((color) => (
                     <button
+                      type="button"
                       key={color.name}
                       onClick={() => {
                         if (setSignatureColor) setSignatureColor(color.hex);
@@ -523,6 +539,7 @@ export default function Settings({
                     <span className={`px-2 py-0.5 rounded border ${isDarkMode ? "bg-slate-800 border-slate-600 text-white" : "bg-white border-slate-200 text-slate-900"}`}>{contextCurrency}</span>
                   </div>
                   <button
+                    type="button"
                     onClick={() => setIsCurrencyOpen(true)}
                     className="w-full py-3 rounded-xl text-[10px] font-black uppercase tracking-widest text-white transition-all active:scale-[0.98]"
                     style={{ backgroundColor: signatureColor }}
@@ -551,6 +568,7 @@ export default function Settings({
                   <div className={`flex p-1 rounded-xl border ${isDarkMode ? "bg-slate-900 border-slate-800" : "bg-slate-100 border-slate-200"}`}>
                     
                     <button
+                      type="button"
                       onClick={() => handleSelectIncomeStructure(false)}
                       disabled={!isEntrepreneurMode}
                       className={`flex-1 py-2.5 text-[10px] font-black uppercase tracking-widest rounded-lg transition-all ${
@@ -564,6 +582,7 @@ export default function Settings({
                     </button>
 
                     <button
+                      type="button"
                       onClick={() => handleSelectIncomeStructure(true)}
                       disabled={isEntrepreneurMode}
                       className={`flex-1 py-2.5 text-[10px] font-black uppercase tracking-widest rounded-lg transition-all ${
@@ -723,6 +742,7 @@ export default function Settings({
                   </div>
                   <div className="grid grid-cols-2 gap-2">
                     <button
+                      type="button"
                       onClick={() => { 
                         if (handleExportData) handleExportData(currentYear); 
                       }}
@@ -732,6 +752,7 @@ export default function Settings({
                       EXPORT {currentYear} DATA
                     </button>
                     <button
+                      type="button"
                       onClick={() => { 
                         if (handleExportData) handleExportData(previousYear); 
                       }}
@@ -758,6 +779,7 @@ export default function Settings({
                     Response Window: Under 24 Hours
                   </div>
                   <button
+                    type="button"
                     onClick={() => {
                       window.location.href = `mailto:support@ledgerplanner.com?subject=Ledger Planner 2.0 - Support Ticket [${userName || "User"}]`;
                     }}
@@ -817,6 +839,7 @@ export default function Settings({
                   </div>
                 ) : (
                   <button
+                    type="button"
                     onClick={() => {
                       openGlobalAction(
                         "Factory Reset", 
@@ -852,11 +875,12 @@ export default function Settings({
           }`}>
             <div className={`p-5 border-b flex justify-between items-center ${isDarkMode ? "border-slate-700" : "border-slate-200"}`}>
               <h3 className={`font-black uppercase text-xs tracking-widest ${isDarkMode ? "text-white" : "text-slate-900"}`}>Select Active Currency Presets</h3>
-              <button onClick={() => setIsCurrencyOpen(false)} className={closeButtonClass}><X size={18} strokeWidth={2.5} /></button>
+              <button type="button" onClick={() => setIsCurrencyOpen(false)} className={closeButtonClass}><X size={18} strokeWidth={2.5} /></button>
             </div>
             <div className="p-5 overflow-y-auto space-y-2 flex-1">
               {availableCurrencies.map((currency) => (
                 <button
+                  type="button"
                   key={currency.code}
                   onClick={() => {
                     if (setContextCurrency) setContextCurrency(currency.code);

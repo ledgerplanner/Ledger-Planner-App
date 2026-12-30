@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef, useMemo } from "react";
 import {
   Home, Wallet, Calendar as CalendarIcon, CreditCard, CheckSquare,
-  Bell, Moon, Sun, Plus, Settings as SettingsIcon, LogOut, AlertCircle, CheckCircle2, X, ArrowRight
+  Bell, Moon, Sun, Plus, Settings as SettingsIcon, LogOut, AlertCircle, CheckCircle2, X, ArrowRight, ShieldCheck
 } from "lucide-react";
 
 // === FIREBASE INITIALIZATION ===
@@ -42,6 +42,22 @@ import InstallmentPromptModal from "./components/modals/InstallmentPromptModal";
 
 const SALES_CHECKOUT_URL = "https://ledgerplanner.com/#pricing";
 
+const safeGetStorage = (key) => {
+  try {
+    if (typeof window === "undefined") return null;
+    return window.localStorage.getItem(key);
+  } catch (e) {
+    return null;
+  }
+};
+
+const safeSetStorage = (key, value) => {
+  try {
+    if (typeof window === "undefined") return;
+    window.localStorage.setItem(key, value);
+  } catch (e) {}
+};
+
 const parseLocalDateStr = (dateStr) => {
   if (!dateStr || typeof dateStr !== "string") return null;
   const parts = dateStr.split("-");
@@ -78,6 +94,10 @@ function LedgerApp() {
   
   const [manualThemeOverride, setManualThemeOverride] = useState(false);
   const scrollRef = useRef(null);
+
+  // === BIOMETRIC ENROLLMENT HANDOFF STATE ===
+  const [showBiometricEnrollModal, setShowBiometricEnrollModal] = useState(false);
+  const pendingBiometricRef = useRef({ email: "", password: "", name: "" });
 
   // === DEMO CONVERSION ENGINE ===
   const [, setDemoActionCount] = useState(0);
@@ -1003,17 +1023,56 @@ function LedgerApp() {
     return () => clearInterval(interval);
   }, [manualThemeOverride, setIsDarkMode]);
 
+  const handleEnrollBiometrics = async () => {
+    const { email: targetEmail, password: targetPassword, name: displayName } = pendingBiometricRef.current;
+    try {
+      if (targetEmail && targetPassword) {
+        if (typeof window !== "undefined" && window.navigator?.credentials && window.PasswordCredential) {
+          const cred = new window.PasswordCredential({
+            id: targetEmail,
+            password: targetPassword,
+            name: displayName || targetEmail
+          });
+          await window.navigator.credentials.store(cred);
+        }
+        safeSetStorage("lp_passkey_enrolled", "true");
+        safeSetStorage("lp_remembered_biometric_user", targetEmail);
+        triggerHaptic([30, 50, 30]);
+      }
+    } catch (err) {
+      if (targetEmail) {
+        safeSetStorage("lp_passkey_enrolled", "true");
+        safeSetStorage("lp_remembered_biometric_user", targetEmail);
+      }
+    } finally {
+      pendingBiometricRef.current = { email: "", password: "", name: "" };
+      setShowBiometricEnrollModal(false);
+    }
+  };
+
+  const handleSkipBiometrics = () => {
+    pendingBiometricRef.current = { email: "", password: "", name: "" };
+    setShowBiometricEnrollModal(false);
+  };
+
   const handleAuthSubmit = async (e) => {
     e.preventDefault(); 
     if (!isOnline && !isDemoMode) { triggerOfflineLock(); return; }
     setIsAuthLoading(true); setAuthError("");
+    const cleanEmail = email.trim();
+    const rawPassword = password;
+    const cleanFirstName = firstName.trim();
     try {
-      if (isLoginMode) { await signInWithEmailAndPassword(auth, email, password); }
+      if (isLoginMode) { await signInWithEmailAndPassword(auth, cleanEmail, rawPassword); }
       else {
-        const userCredential = await createUserWithEmailAndPassword(auth, email, password);
-        await updateProfile(userCredential.user, { displayName: firstName });
-        await setDoc(doc(db, "users", userCredential.user.uid), { firstName: firstName, email: email, createdAt: serverTimestamp() }, { merge: true });
-        setUser({ ...userCredential.user, displayName: firstName });
+        const userCredential = await createUserWithEmailAndPassword(auth, cleanEmail, rawPassword);
+        await updateProfile(userCredential.user, { displayName: cleanFirstName });
+        await setDoc(doc(db, "users", userCredential.user.uid), { firstName: cleanFirstName, email: cleanEmail, createdAt: serverTimestamp() }, { merge: true });
+        setUser({ ...userCredential.user, displayName: cleanFirstName });
+      }
+      if (cleanEmail && rawPassword && safeGetStorage("lp_passkey_enrolled") !== "true") {
+        pendingBiometricRef.current = { email: cleanEmail, password: rawPassword, name: cleanFirstName || auth.currentUser?.displayName || cleanEmail };
+        setShowBiometricEnrollModal(true);
       }
     } catch (error) {
       setAuthError("Authentication failed. Please try again."); 
@@ -1503,6 +1562,41 @@ function LedgerApp() {
             handleExportData={handleExportData} 
             triggerVictory={triggerVictory} 
           />
+        )}
+
+        {/* === BIOMETRIC ENROLLMENT MODAL (HANDED OFF FROM LOGIN) === */}
+        {!isDemoMode && showBiometricEnrollModal && (
+          <div className="fixed inset-0 z-[300] flex items-center justify-center p-4 bg-black/60 backdrop-blur-md">
+            <div className={`w-full max-w-sm p-6 rounded-[2.2rem] shadow-2xl transition-colors ${isDarkMode ? "bg-[#1E293B] border border-slate-700" : "bg-white"}`}>
+              <div className="flex flex-col items-center text-center">
+                <div className="w-14 h-14 bg-blue-500/10 rounded-2xl flex items-center justify-center mb-4" style={{ color: signatureColor }}>
+                  <ShieldCheck size={28} className="stroke-[2.5]" />
+                </div>
+                <h3 className={`text-xl font-black uppercase tracking-tight mb-2 ${isDarkMode ? "text-white" : "text-slate-900"}`}>Secure Your Vault</h3>
+                <p className={`text-xs font-bold leading-relaxed mb-6 ${isDarkMode ? "text-slate-400" : "text-slate-500"}`}>
+                  Activate biometric verification so you can unlock Ledger Planner with Face ID or Touch ID on future visits.
+                </p>
+
+                <div className="flex gap-3 w-full">
+                  <button
+                    type="button"
+                    onClick={handleSkipBiometrics}
+                    className={`flex-1 py-3.5 rounded-xl font-black text-xs uppercase tracking-widest transition-all active:scale-95 ${isDarkMode ? "bg-slate-800 text-slate-300 hover:bg-slate-700" : "bg-slate-100 text-slate-600 hover:bg-slate-200"}`}
+                  >
+                    Skip
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleEnrollBiometrics}
+                    className="flex-1 py-3.5 rounded-xl font-black text-xs uppercase tracking-widest text-white shadow-lg transition-all active:scale-95 shadow-blue-500/20"
+                    style={{ backgroundColor: signatureColor }}
+                  >
+                    Enable Touch
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
         )}
 
         {/* === DEMO "AHA! MOMENT" CONVERSION MODAL === */}

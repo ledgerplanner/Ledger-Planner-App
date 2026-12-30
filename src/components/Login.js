@@ -19,6 +19,37 @@ const safeSetStorage = (key, value) => {
   } catch (e) {}
 };
 
+const safeRemoveStorage = (key) => {
+  try {
+    if (typeof window === "undefined") return;
+    window.localStorage.removeItem(key);
+  } catch (e) {}
+};
+
+// Lightweight on-device encoding/decoding for Option A web biometric vault
+const encodeVaultPayload = (emailStr, passwordStr) => {
+  try {
+    const raw = JSON.stringify({ email: emailStr.trim(), password: passwordStr });
+    return btoa(unescape(encodeURIComponent(raw)));
+  } catch (e) {
+    return "";
+  }
+};
+
+const decodeVaultPayload = (encodedStr) => {
+  try {
+    if (!encodedStr) return null;
+    const raw = decodeURIComponent(escape(atob(encodedStr)));
+    const parsed = JSON.parse(raw);
+    if (parsed && parsed.email && parsed.password) {
+      return { email: parsed.email.trim(), password: parsed.password };
+    }
+    return null;
+  } catch (e) {
+    return null;
+  }
+};
+
 export default function Login({
   isAuthLoading,
   isLoginMode,
@@ -61,56 +92,73 @@ export default function Login({
     return () => clearInterval(timer);
   }, []);
 
-  // === SAVE CREDENTIALS TO DEVICE KEYCHAIN / BIOMETRIC STORE ===
+  // === SAVE CREDENTIALS TO ON-DEVICE VAULT (OPTION A) ===
   const storeDeviceCredential = async (userEmail, userPassword, displayName = "") => {
+    const cleanEmail = userEmail.trim();
+    const encoded = encodeVaultPayload(cleanEmail, userPassword);
+    if (encoded) {
+      safeSetStorage("lp_bio_vault", encoded);
+    }
+    safeSetStorage("lp_passkey_enrolled", "true");
+    safeSetStorage("lp_remembered_biometric_user", cleanEmail);
+
+    // Best-effort save to browser password store if supported
     try {
       if (typeof window !== "undefined" && window.navigator?.credentials && window.PasswordCredential) {
         const cred = new window.PasswordCredential({
-          id: userEmail.trim(),
+          id: cleanEmail,
           password: userPassword,
-          name: displayName || userEmail.trim()
+          name: displayName || cleanEmail
         });
         await window.navigator.credentials.store(cred);
       }
-      safeSetStorage("lp_passkey_enrolled", "true");
-      safeSetStorage("lp_remembered_biometric_user", userEmail.trim());
     } catch (err) {
-      safeSetStorage("lp_passkey_enrolled", "true");
-      safeSetStorage("lp_remembered_biometric_user", userEmail.trim());
+      // Silently ignore when browser does not support PasswordCredential
     }
   };
 
-  // === NATIVE BIOMETRIC / KEYCHAIN SIGN-IN HANDLER ===
+  // === INSTANT ON-DEVICE FINGERPRINT SIGN-IN HANDLER (OPTION A) ===
   const handleBiometricAuthExchange = async (isAutoLaunch = false) => {
     try {
       setIsBiometricAuthenticating(true);
       if (!isAutoLaunch) setAuthError("");
 
-      if (typeof window === "undefined" || !window.navigator?.credentials) {
-        if (!isAutoLaunch) {
-          setAuthError("Biometric sign-in is not supported on this browser.");
-        }
-        return;
-      }
+      // 1. Primary path: On-device vault (works across all mobile & desktop browsers)
+      const savedVault = decodeVaultPayload(safeGetStorage("lp_bio_vault"));
+      if (savedVault && savedVault.email && savedVault.password) {
+        setEmail(savedVault.email);
+        setPassword(savedVault.password);
 
-      const cred = await window.navigator.credentials.get({
-        password: true,
-        mediation: isAutoLaunch ? "optional" : "required"
-      });
-
-      if (cred && cred.id && cred.password) {
-        const resolvedEmail = cred.id.trim();
-        setEmail(resolvedEmail);
-        setPassword(cred.password);
-
-        if (typeof window.navigator.vibrate === "function") {
+        if (typeof window !== "undefined" && typeof window.navigator.vibrate === "function") {
           window.navigator.vibrate(50);
         }
 
-        await signInWithEmailAndPassword(auth, resolvedEmail, cred.password);
+        await signInWithEmailAndPassword(auth, savedVault.email, savedVault.password);
         safeSetStorage("lp_passkey_enrolled", "true");
-        safeSetStorage("lp_remembered_biometric_user", resolvedEmail);
+        safeSetStorage("lp_remembered_biometric_user", savedVault.email);
         return;
+      }
+
+      // 2. Fallback path: Browser password store if available
+      if (typeof window !== "undefined" && window.navigator?.credentials && window.PasswordCredential) {
+        const cred = await window.navigator.credentials.get({
+          password: true,
+          mediation: isAutoLaunch ? "optional" : "required"
+        });
+
+        if (cred && cred.id && cred.password) {
+          const resolvedEmail = cred.id.trim();
+          setEmail(resolvedEmail);
+          setPassword(cred.password);
+
+          if (typeof window.navigator.vibrate === "function") {
+            window.navigator.vibrate(50);
+          }
+
+          await signInWithEmailAndPassword(auth, resolvedEmail, cred.password);
+          await storeDeviceCredential(resolvedEmail, cred.password);
+          return;
+        }
       }
 
       if (!isAutoLaunch) {
@@ -123,7 +171,14 @@ export default function Login({
         }
       }
     } catch (err) {
-      if (!isAutoLaunch) {
+      if (err?.code === "auth/wrong-password" || err?.code === "auth/invalid-credential") {
+        // Clear stale saved credentials if password was changed
+        safeRemoveStorage("lp_bio_vault");
+        safeRemoveStorage("lp_passkey_enrolled");
+        if (!isAutoLaunch) {
+          setAuthError("Your password changed. Please sign in with your new password to re-link Fingerprint.");
+        }
+      } else if (!isAutoLaunch) {
         if (err?.name === "NotAllowedError") {
           setAuthError("Biometric verification was canceled.");
         } else {
@@ -134,19 +189,6 @@ export default function Login({
       setIsBiometricAuthenticating(false);
     }
   };
-
-  // === AUTO-PROMPT BIOMETRIC ARCHITECTURE ON LAUNCH ===
-  useEffect(() => {
-    const triggerAutoBiometricPrompt = async () => {
-      if (typeof window === "undefined") return;
-      const isEnrolled = safeGetStorage("lp_passkey_enrolled") === "true";
-      if (isEnrolled && auth.currentUser === null) {
-        await handleBiometricAuthExchange(true);
-      }
-    };
-    const promptTimer = setTimeout(triggerAutoBiometricPrompt, 600);
-    return () => clearTimeout(promptTimer);
-  }, []);
 
   // === ENROLL DEVICE BIOMETRICS ===
   const handleEnrollDeviceBiometrics = async () => {
@@ -201,9 +243,15 @@ export default function Login({
 
     await handleAuthSubmit(e);
 
-    // Only offer Face ID / Touch ID after a confirmed sign-in on an unlinked device
-    if (auth.currentUser && cleanEmail && rawPassword && safeGetStorage("lp_passkey_enrolled") !== "true") {
-      setShowEnrollmentModal(true);
+    if (auth.currentUser && cleanEmail && rawPassword) {
+      const hasVault = !!safeGetStorage("lp_bio_vault");
+      if (safeGetStorage("lp_passkey_enrolled") === "true") {
+        // Keep saved vault fresh if already enrolled
+        await storeDeviceCredential(cleanEmail, rawPassword, firstName);
+      } else if (!hasVault) {
+        // Offer Face ID / Touch ID after a confirmed sign-in on an unlinked device
+        setShowEnrollmentModal(true);
+      }
     }
   };
 

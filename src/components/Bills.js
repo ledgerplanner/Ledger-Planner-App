@@ -297,6 +297,14 @@ export default function Bills({
     return dateB - dateA;
   });
 
+  const unpaidBillCardBorderGlow = isDarkMode
+    ? "bg-slate-800/80 border-[#1877F2] shadow-[0_0_15px_rgba(24,119,242,0.28)] hover:bg-slate-800"
+    : "bg-white border-[#1877F2] shadow-[0_0_15px_rgba(24,119,242,0.22)] hover:bg-slate-50";
+
+  const paidBillCardBorderGlow = isDarkMode
+    ? "bg-slate-800/30 border-[#10B981] shadow-[0_0_15px_rgba(16,185,129,0.28)]"
+    : "bg-white border-[#10B981] shadow-[0_0_15px_rgba(16,185,129,0.22)]";
+
   const graphicContent = (
     <div className="flex flex-col relative z-10 mb-2 w-full">
       <div className={`relative pt-10 pb-6 px-6 rounded-[2rem] border flex flex-col items-center w-full transform transition-all duration-700 ease-out ${isMounted ? "opacity-100 translate-y-0" : "opacity-0 translate-y-2"} ${isDarkMode ? "bg-gradient-to-br from-blue-900/60 via-slate-800 via-25% to-slate-800 border-slate-700/50 border-t-slate-600/40 shadow-[0_12px_30px_rgba(0,0,0,0.5)]" : "bg-gradient-to-br from-blue-600/20 via-white via-25% to-slate-50 border-slate-200/60 border-t-white shadow-[inset_0_2px_3px_rgba(255,255,255,1),0_12px_24px_rgba(24,119,242,0.15),0_4px_12px_rgba(0,0,0,0.01)]"}`}>
@@ -624,7 +632,7 @@ export default function Bills({
               </div>
               <div className="space-y-3">
                 {sortBillsSurgically(urgentBills).map((bill) => (
-                  <div key={`urgent-${bill.id}`} className={`flex flex-col p-4 rounded-[1.5rem] border shadow-sm transition-all active:scale-[0.98] ${isDarkMode ? "bg-slate-800/80 border-slate-700 hover:bg-slate-800" : "bg-white border-slate-100 hover:bg-slate-50"}`}>
+                  <div key={`urgent-${bill.id}`} className={`flex flex-col p-4 rounded-[1.5rem] border transition-all active:scale-[0.98] ${unpaidBillCardBorderGlow}`}>
                     
                     {/* LEVEL 1 */}
                     <div className="flex items-start justify-between w-full mb-4">
@@ -788,7 +796,7 @@ export default function Bills({
                           const displayedDueDate = useRecurringLabel ? getProjectedDateLabel(bill, m.idx, currentYear) : (bill.fullDate || "TBD");
                           
                           return (
-                            <div key={bill.id} className={`flex flex-col p-4 rounded-[1.5rem] border shadow-sm transition-all active:scale-[0.98] ${isDarkMode ? "bg-slate-800/50 border-slate-700 hover:bg-slate-800" : "bg-white border-slate-100 hover:bg-slate-50"}`}>
+                            <div key={bill.id} className={`flex flex-col p-4 rounded-[1.5rem] border transition-all active:scale-[0.98] ${unpaidBillCardBorderGlow}`}>
                               
                               {/* LEVEL 1 */}
                               <div className="flex items-start justify-between w-full mb-4">
@@ -944,7 +952,7 @@ export default function Bills({
                       const displayedHorizonDate = useRecurringLabel ? getProjectedDateLabel(bill, billMonthIdx, currentYear + 1) : (bill.fullDate || "TBD");
                       
                       return (
-                        <div key={bill.id} className={`flex flex-col p-4 rounded-[1.5rem] border shadow-sm transition-all active:scale-[0.98] ${isDarkMode ? "bg-slate-800/50 border-slate-700 hover:bg-slate-800" : "bg-white border-slate-100 hover:bg-slate-50"}`}>
+                        <div key={bill.id} className={`flex flex-col p-4 rounded-[1.5rem] border transition-all active:scale-[0.98] ${unpaidBillCardBorderGlow}`}>
                           
                           {/* LEVEL 1 */}
                           <div className="flex items-start justify-between w-full mb-4">
@@ -1063,7 +1071,7 @@ export default function Bills({
             <div className={`rounded-[2rem] p-4 border shadow-sm ${isDarkMode ? "bg-[#1E293B] border-slate-800" : "bg-white border-slate-50"}`}>
               <div className="space-y-3">
                 {sortedSettledBills.map((bill) => (
-                  <div key={`settled-${bill.id}`} className={`flex flex-col p-4 rounded-[1.5rem] border shadow-sm transition-all duration-300 opacity-60 grayscale-[0.3] hover:opacity-100 hover:grayscale-0 ${isDarkMode ? "bg-slate-800/30 border-slate-700" : "bg-white border-slate-100"}`}>
+                  <div key={`settled-${bill.id}`} className={`flex flex-col p-4 rounded-[1.5rem] border transition-all duration-300 opacity-60 grayscale-[0.3] hover:opacity-100 hover:grayscale-0 ${paidBillCardBorderGlow}`}>
                     
                     {/* LEVEL 1 */}
                     <div className="flex items-start justify-between w-full mb-4">

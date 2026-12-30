@@ -315,18 +315,22 @@ export default function Todo({
   );
 
   const renderTaskCard = (task) => {
+    const taskCardBorderGlow = task.isCompleted
+      ? isDarkMode
+        ? "bg-slate-800/40 border-[#F97316] shadow-[0_0_15px_rgba(249,115,22,0.28)] opacity-80"
+        : "bg-orange-50/30 border-[#F97316] shadow-[0_0_15px_rgba(249,115,22,0.22)] opacity-80"
+      : task.type === "shopping"
+      ? isDarkMode
+        ? "bg-[#1E293B] border-[#10B981] shadow-[0_0_15px_rgba(16,185,129,0.28)] hover:bg-slate-800"
+        : "bg-white border-[#10B981] shadow-[0_0_15px_rgba(16,185,129,0.22)] hover:bg-slate-50"
+      : isDarkMode
+      ? "bg-[#1E293B] border-[#1877F2] shadow-[0_0_15px_rgba(24,119,242,0.28)] hover:bg-slate-800"
+      : "bg-white border-[#1877F2] shadow-[0_0_15px_rgba(24,119,242,0.22)] hover:bg-slate-50";
+
     return (
       <div
         key={task.id}
-        className={`flex flex-col p-4 rounded-[1.5rem] border shadow-sm transition-all shrink-0 ${
-          task.isCompleted
-            ? isDarkMode
-              ? "bg-slate-800/40 border-slate-800 opacity-80"
-              : "bg-slate-50 border-slate-100 opacity-80"
-            : isDarkMode
-            ? "bg-[#1E293B] border-slate-700 hover:bg-slate-800"
-            : "bg-white border-slate-100 hover:bg-slate-50"
-        }`}
+        className={`flex flex-col p-4 rounded-[1.5rem] border transition-all shrink-0 ${taskCardBorderGlow}`}
       >
         <div className="flex items-start justify-between w-full">
           <div className="flex items-center gap-3 flex-1 min-w-0">

@@ -592,8 +592,20 @@ export default function Accounts({
                 {liquidAccounts.map((acc) => {
                     const isZero = Number(acc.balance) === 0;
                     const isNegative = acc.balance < 0;
+                    const accountCardBorderGlow = isZero
+                        ? isDarkMode
+                            ? "bg-slate-800/50 border-slate-600 shadow-sm hover:bg-slate-800"
+                            : "bg-white border-slate-300 shadow-sm hover:bg-slate-50"
+                        : isNegative
+                        ? isDarkMode
+                            ? "bg-slate-800/50 border-[#EF4444] shadow-[0_0_15px_rgba(239,68,68,0.28)] hover:bg-slate-800"
+                            : "bg-white border-[#EF4444] shadow-[0_0_15px_rgba(239,68,68,0.22)] hover:bg-slate-50"
+                        : isDarkMode
+                            ? "bg-slate-800/50 border-[#10B981] shadow-[0_0_15px_rgba(16,185,129,0.28)] hover:bg-slate-800"
+                            : "bg-white border-[#10B981] shadow-[0_0_15px_rgba(16,185,129,0.22)] hover:bg-slate-50";
+
                     return (
-                    <div key={acc.id} className={`flex flex-col p-4 rounded-[1.5rem] border shadow-sm transition-all ${isDarkMode ? "bg-slate-800/50 border-slate-700 hover:bg-slate-800" : "bg-white border-slate-100 hover:bg-slate-50"}`}>
+                    <div key={acc.id} className={`flex flex-col p-4 rounded-[1.5rem] border transition-all ${accountCardBorderGlow}`}>
                         
                         <div className="flex items-start justify-between w-full mb-4">
                            <div className="flex items-center gap-3 flex-1">
@@ -659,9 +671,20 @@ export default function Accounts({
                     
                     const isZero = balanceAmt === 0;
                     const isNegative = balanceAmt < 0;
+                    const goalCardBorderGlow = isZero
+                        ? isDarkMode
+                            ? "bg-slate-800/50 border-slate-600 shadow-sm hover:bg-slate-800"
+                            : "bg-white border-slate-300 shadow-sm hover:bg-slate-50"
+                        : isNegative
+                        ? isDarkMode
+                            ? "bg-slate-800/50 border-[#EF4444] shadow-[0_0_15px_rgba(239,68,68,0.28)] hover:bg-slate-800"
+                            : "bg-white border-[#EF4444] shadow-[0_0_15px_rgba(239,68,68,0.22)] hover:bg-slate-50"
+                        : isDarkMode
+                            ? "bg-slate-800/50 border-[#F97316] shadow-[0_0_15px_rgba(249,115,22,0.28)] hover:bg-slate-800"
+                            : "bg-white border-[#F97316] shadow-[0_0_15px_rgba(249,115,22,0.22)] hover:bg-slate-50";
   
                     return (
-                    <div key={goal.id} className={`flex flex-col p-5 rounded-[1.5rem] border shadow-sm transition-all ${isDarkMode ? "bg-slate-800/50 border-slate-700 hover:bg-slate-800" : "bg-white border-slate-100 hover:bg-slate-50"}`}>
+                    <div key={goal.id} className={`flex flex-col p-5 rounded-[1.5rem] border transition-all ${goalCardBorderGlow}`}>
                         
                         <div className="flex items-start justify-between w-full mb-5">
                            <div className="flex items-center gap-3 flex-1">

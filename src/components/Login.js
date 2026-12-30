@@ -26,7 +26,7 @@ const safeRemoveStorage = (key) => {
   } catch (e) {}
 };
 
-// Lightweight on-device encoding/decoding for Option A web biometric vault
+// Lightweight on-device encoding/decoding for saved vault credentials
 const encodeVaultPayload = (emailStr, passwordStr) => {
   try {
     const raw = JSON.stringify({ email: emailStr.trim(), password: passwordStr });
@@ -48,6 +48,31 @@ const decodeVaultPayload = (encodedStr) => {
   } catch (e) {
     return null;
   }
+};
+
+// Base64 helpers for device passkey ID storage
+const bufferToBase64 = (buffer) => {
+  const bytes = new Uint8Array(buffer);
+  let binary = "";
+  for (let i = 0; i < bytes.byteLength; i++) {
+    binary += String.fromCharCode(bytes[i]);
+  }
+  return btoa(binary);
+};
+
+const base64ToBuffer = (base64) => {
+  const binary = atob(base64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return bytes.buffer;
+};
+
+const createRandomChallenge = () => {
+  const challenge = new Uint8Array(32);
+  window.crypto.getRandomValues(challenge);
+  return challenge;
 };
 
 export default function Login({
@@ -92,10 +117,50 @@ export default function Login({
     return () => clearInterval(timer);
   }, []);
 
-  // === SAVE CREDENTIALS TO ON-DEVICE VAULT (OPTION A) ===
-  const storeDeviceCredential = async (userEmail, userPassword, displayName = "") => {
+  // === SAVE CREDENTIALS + REGISTER REAL DEVICE FINGERPRINT / FACE ID ===
+  const storeDeviceCredential = async (userEmail, userPassword, displayName = "", requireNewPasskey = false) => {
     const cleanEmail = userEmail.trim();
     const encoded = encodeVaultPayload(cleanEmail, userPassword);
+
+    // If enrolling fresh, ask the device to register a real Face ID / Touch ID passkey first
+    if (requireNewPasskey) {
+      if (typeof window !== "undefined" && window.PublicKeyCredential && window.navigator?.credentials?.create) {
+        const userIdBytes = new TextEncoder().encode(cleanEmail).slice(0, 32);
+        const credential = await window.navigator.credentials.create({
+          publicKey: {
+            challenge: createRandomChallenge(),
+            rp: {
+              name: "Ledger Planner",
+              id: window.location.hostname
+            },
+            user: {
+              id: userIdBytes,
+              name: cleanEmail,
+              displayName: displayName || cleanEmail
+            },
+            pubKeyCredParams: [
+              { type: "public-key", alg: -7 },
+              { type: "public-key", alg: -257 }
+            ],
+            authenticatorSelection: {
+              authenticatorAttachment: "platform",
+              userVerification: "required"
+            },
+            timeout: 60000,
+            attestation: "none"
+          }
+        });
+
+        if (credential && credential.rawId) {
+          safeSetStorage("lp_passkey_cred_id", bufferToBase64(credential.rawId));
+        } else {
+          throw new Error("Fingerprint setup was not completed.");
+        }
+      } else {
+        throw new Error("Fingerprint / Face ID is not supported on this browser.");
+      }
+    }
+
     if (encoded) {
       safeSetStorage("lp_bio_vault", encoded);
     }
@@ -117,73 +182,71 @@ export default function Login({
     }
   };
 
-  // === INSTANT ON-DEVICE FINGERPRINT SIGN-IN HANDLER (OPTION A) ===
-  const handleBiometricAuthExchange = async (isAutoLaunch = false) => {
+  // === REAL FINGERPRINT / FACE ID SCAN REQUIRED BEFORE SIGN-IN ===
+  const handleBiometricAuthExchange = async () => {
     try {
       setIsBiometricAuthenticating(true);
-      if (!isAutoLaunch) setAuthError("");
+      setAuthError("");
 
-      // 1. Primary path: On-device vault (works across all mobile & desktop browsers)
       const savedVault = decodeVaultPayload(safeGetStorage("lp_bio_vault"));
-      if (savedVault && savedVault.email && savedVault.password) {
-        setEmail(savedVault.email);
-        setPassword(savedVault.password);
+      const savedCredId = safeGetStorage("lp_passkey_cred_id");
 
-        if (typeof window !== "undefined" && typeof window.navigator.vibrate === "function") {
-          window.navigator.vibrate(50);
-        }
-
-        await signInWithEmailAndPassword(auth, savedVault.email, savedVault.password);
-        safeSetStorage("lp_passkey_enrolled", "true");
-        safeSetStorage("lp_remembered_biometric_user", savedVault.email);
-        return;
-      }
-
-      // 2. Fallback path: Browser password store if available
-      if (typeof window !== "undefined" && window.navigator?.credentials && window.PasswordCredential) {
-        const cred = await window.navigator.credentials.get({
-          password: true,
-          mediation: isAutoLaunch ? "optional" : "required"
-        });
-
-        if (cred && cred.id && cred.password) {
-          const resolvedEmail = cred.id.trim();
-          setEmail(resolvedEmail);
-          setPassword(cred.password);
-
-          if (typeof window.navigator.vibrate === "function") {
-            window.navigator.vibrate(50);
-          }
-
-          await signInWithEmailAndPassword(auth, resolvedEmail, cred.password);
-          await storeDeviceCredential(resolvedEmail, cred.password);
-          return;
-        }
-      }
-
-      if (!isAutoLaunch) {
+      if (!savedVault || !savedVault.email || !savedVault.password || !savedCredId) {
         const rememberedEmail = safeGetStorage("lp_remembered_biometric_user");
         if (rememberedEmail) {
           setEmail(rememberedEmail);
-          setAuthError("Enter your password once on this device to link Face ID / Touch ID.");
-        } else {
-          setAuthError("Sign in with your email and password once on this device to link Face ID / Touch ID.");
         }
+        setAuthError("Sign in with your email and password once on this device to link Fingerprint / Face ID.");
+        return;
       }
+
+      if (typeof window === "undefined" || !window.PublicKeyCredential || !window.navigator?.credentials?.get) {
+        setAuthError("Fingerprint / Face ID is not supported on this browser.");
+        return;
+      }
+
+      // Always require a real device fingerprint / Face ID scan before unlocking the vault
+      const assertion = await window.navigator.credentials.get({
+        publicKey: {
+          challenge: createRandomChallenge(),
+          rpId: window.location.hostname,
+          allowCredentials: [
+            {
+              type: "public-key",
+              id: base64ToBuffer(savedCredId)
+            }
+          ],
+          userVerification: "required",
+          timeout: 60000
+        }
+      });
+
+      if (!assertion) {
+        setAuthError("Fingerprint verification was canceled.");
+        return;
+      }
+
+      // Scan verified — now sign in with the unlocked saved credentials
+      setEmail(savedVault.email);
+      setPassword(savedVault.password);
+
+      if (typeof window.navigator.vibrate === "function") {
+        window.navigator.vibrate(50);
+      }
+
+      await signInWithEmailAndPassword(auth, savedVault.email, savedVault.password);
+      safeSetStorage("lp_passkey_enrolled", "true");
+      safeSetStorage("lp_remembered_biometric_user", savedVault.email);
     } catch (err) {
       if (err?.code === "auth/wrong-password" || err?.code === "auth/invalid-credential") {
-        // Clear stale saved credentials if password was changed
         safeRemoveStorage("lp_bio_vault");
+        safeRemoveStorage("lp_passkey_cred_id");
         safeRemoveStorage("lp_passkey_enrolled");
-        if (!isAutoLaunch) {
-          setAuthError("Your password changed. Please sign in with your new password to re-link Fingerprint.");
-        }
-      } else if (!isAutoLaunch) {
-        if (err?.name === "NotAllowedError") {
-          setAuthError("Biometric verification was canceled.");
-        } else {
-          setAuthError("Sign in with your email and password once on this device to link Face ID / Touch ID.");
-        }
+        setAuthError("Your password changed. Please sign in with your new password to re-link Fingerprint.");
+      } else if (err?.name === "NotAllowedError") {
+        setAuthError("Fingerprint verification was canceled or failed. Please try again.");
+      } else {
+        setAuthError("Could not verify your fingerprint on this device. Please sign in with your email and password.");
       }
     } finally {
       setIsBiometricAuthenticating(false);
@@ -199,14 +262,18 @@ export default function Login({
         setShowEnrollmentModal(false);
         return;
       }
-      await storeDeviceCredential(targetEmail, targetPassword, firstName);
+      await storeDeviceCredential(targetEmail, targetPassword, firstName, true);
       if (typeof window !== "undefined" && typeof window.navigator.vibrate === "function") {
         window.navigator.vibrate([30, 50, 30]);
       }
       setShowEnrollmentModal(false);
     } catch (err) {
-      console.error("Enrollment handshake rejected", err);
       setShowEnrollmentModal(false);
+      if (err?.name === "NotAllowedError") {
+        setAuthError("Fingerprint setup was canceled. You can link it next time you sign in.");
+      } else {
+        setAuthError("Could not link Fingerprint / Face ID on this device.");
+      }
     }
   };
 
@@ -245,11 +312,12 @@ export default function Login({
 
     if (auth.currentUser && cleanEmail && rawPassword) {
       const hasVault = !!safeGetStorage("lp_bio_vault");
-      if (safeGetStorage("lp_passkey_enrolled") === "true") {
-        // Keep saved vault fresh if already enrolled
-        await storeDeviceCredential(cleanEmail, rawPassword, firstName);
-      } else if (!hasVault) {
-        // Offer Face ID / Touch ID after a confirmed sign-in on an unlinked device
+      const hasPasskey = !!safeGetStorage("lp_passkey_cred_id");
+      if (safeGetStorage("lp_passkey_enrolled") === "true" && hasPasskey) {
+        // Keep saved vault fresh if already enrolled with a real passkey
+        await storeDeviceCredential(cleanEmail, rawPassword, firstName, false);
+      } else if (!hasVault || !hasPasskey) {
+        // Offer Fingerprint / Face ID setup after a confirmed sign-in on an unlinked device
         setShowEnrollmentModal(true);
       }
     }
@@ -434,7 +502,7 @@ export default function Login({
                 {/* PREMIUM BRANDED EXTERNAL BIOMETRIC ACTION CELL ANCHOR BUTTON */}
                 <button
                   type="button"
-                  onClick={() => handleBiometricAuthExchange(false)}
+                  onClick={handleBiometricAuthExchange}
                   title="Sign in with Face ID, Touch ID, or Biometrics"
                   className="w-[46px] h-[46px] shrink-0 rounded-2xl flex items-center justify-center text-white transition-all active:scale-95 hover:opacity-95 shadow-md bg-[#1877F2]"
                 >

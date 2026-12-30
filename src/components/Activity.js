@@ -275,6 +275,27 @@ export default function Activity({
       : "bg-orange-50 text-orange-600 drop-shadow-[0_0_12px_rgba(249,115,22,0.7)]";
   };
 
+  const getTxCardBorderGlow = (tx, isDark) => {
+    if (tx.isBillPayment || tx.category === "Bill Payment") {
+      if (tx.isPaid === false) {
+        return isDark
+          ? "bg-slate-800/50 border-[#EF4444] shadow-[0_0_15px_rgba(239,68,68,0.28)] hover:bg-slate-800"
+          : "bg-white border-[#EF4444] shadow-[0_0_15px_rgba(239,68,68,0.22)] hover:bg-slate-50";
+      }
+      return isDark
+        ? "bg-slate-800/50 border-[#1877F2] shadow-[0_0_15px_rgba(24,119,242,0.28)] hover:bg-slate-800"
+        : "bg-white border-[#1877F2] shadow-[0_0_15px_rgba(24,119,242,0.22)] hover:bg-slate-50";
+    }
+    if (tx.type === "Income") {
+      return isDark
+        ? "bg-slate-800/50 border-[#10B981] shadow-[0_0_15px_rgba(16,185,129,0.28)] hover:bg-slate-800"
+        : "bg-white border-[#10B981] shadow-[0_0_15px_rgba(16,185,129,0.22)] hover:bg-slate-50";
+    }
+    return isDark
+      ? "bg-slate-800/50 border-[#F97316] shadow-[0_0_15px_rgba(249,115,22,0.28)] hover:bg-slate-800"
+      : "bg-white border-[#F97316] shadow-[0_0_15px_rgba(249,115,22,0.22)] hover:bg-slate-50";
+  };
+
   const getTxCategoryColor = (tx) => {
     const isInternalTransfer = tx.category === "Transfers (Venmo/Zelle)" && !tx.isDirectGoalEntry;
     if (tx.isCashOut || isInternalTransfer) return isDarkMode ? "text-slate-400" : "text-slate-500";
@@ -468,7 +489,7 @@ export default function Activity({
                     <div className={`rounded-[2rem] p-4 border shadow-sm ${isDarkMode ? "bg-[#1E293B] border-slate-800" : "bg-white border-slate-50"}`}>
                       <div className="space-y-3">
                         {todayTransactions.map((tx) => (
-                          <div key={tx.id} className={`flex flex-col p-4 rounded-[1.5rem] border shadow-sm transition-all active:scale-[0.98] ${isDarkMode ? "bg-slate-800/50 border-slate-700 hover:bg-slate-800" : "bg-white border-slate-100 hover:bg-slate-50"}`}>
+                          <div key={tx.id} className={`flex flex-col p-4 rounded-[1.5rem] border transition-all active:scale-[0.98] ${getTxCardBorderGlow(tx, isDarkMode)}`}>
                             <div className="flex items-start justify-between w-full mb-4">
                               <div className="flex items-center gap-3 flex-1 cursor-pointer" onClick={() => setSelectedEntry(tx)}>
                                 <div className={`w-12 h-12 rounded-xl border flex items-center justify-center text-xl shrink-0 ${isDarkMode ? "bg-slate-900/50 border-slate-700" : "bg-slate-50 border-slate-200"}`}>
@@ -541,7 +562,7 @@ export default function Activity({
                      <div className={`rounded-[2rem] p-4 border shadow-sm ${isDarkMode ? "bg-[#1E293B] border-slate-800" : "bg-white border-slate-50"}`}>
                        <div className="space-y-3">
                          {group.transactions.map((tx) => (
-                           <div key={tx.id} className={`flex flex-col p-4 rounded-[1.5rem] border shadow-sm transition-all active:scale-[0.98] ${isDarkMode ? "bg-slate-800/50 border-slate-700 hover:bg-slate-800" : "bg-white border-slate-100 hover:bg-slate-50"}`}>
+                           <div key={tx.id} className={`flex flex-col p-4 rounded-[1.5rem] border transition-all active:scale-[0.98] ${getTxCardBorderGlow(tx, isDarkMode)}`}>
                              
                              <div className="flex items-start justify-between w-full mb-4">
                                 <div className="flex items-center gap-3 flex-1 cursor-pointer" onClick={() => setSelectedEntry(tx)}>

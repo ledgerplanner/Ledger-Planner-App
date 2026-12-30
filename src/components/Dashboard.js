@@ -676,9 +676,16 @@ export default function Dashboard({
                         sortedBills.map((bill) => {
                           const billDateObj = bill.rawDate ? new Date(parseLocalDate(bill.rawDate)) : null;
                           const isNextMonthBill = billDateObj && (billDateObj.getMonth() !== currentMonthIdx || billDateObj.getFullYear() !== currentYearIdx);
+                          const billCardBorderGlow = bill?.isPaid
+                            ? (isDarkMode
+                                ? "bg-slate-800/50 border-[#10B981] shadow-[0_0_15px_rgba(16,185,129,0.28)]"
+                                : "bg-white border-[#10B981] shadow-[0_0_15px_rgba(16,185,129,0.22)] hover:bg-slate-50")
+                            : (isDarkMode
+                                ? "bg-slate-800/50 border-[#1877F2] shadow-[0_0_15px_rgba(24,119,242,0.28)]"
+                                : "bg-white border-[#1877F2] shadow-[0_0_15px_rgba(24,119,242,0.22)] hover:bg-slate-50");
 
                           return (
-                            <div key={bill?.id} className={`flex flex-col p-4 rounded-2xl border shadow-sm transition-colors ${isDarkMode ? "bg-slate-800/50 border-slate-700" : "bg-white border-slate-100 hover:bg-slate-50"}`}>
+                            <div key={bill?.id} className={`flex flex-col p-4 rounded-2xl border transition-all ${billCardBorderGlow}`}>
                               
                               {/* LEVEL 1: Left Emoji & Name, Right Edit Pencil */}
                               <div className="flex items-start justify-between w-full mb-4">
@@ -823,27 +830,37 @@ export default function Dashboard({
                   let txColorStr = "";
                   let txBgBorderStr = "";
                   let txShadowStr = "";
+                  let txCardBorderGlow = "";
                   let txPrefix = "";
 
                   if (tx?.type === "Income") {
                     txColorStr = "text-emerald-500";
                     txBgBorderStr = isDarkMode ? "bg-emerald-900/20 border-emerald-500/30" : "bg-emerald-50 border-emerald-200";
                     txShadowStr = "drop-shadow-[0_0_12px_rgba(16,185,129,0.7)]";
+                    txCardBorderGlow = isDarkMode
+                      ? "bg-slate-800/50 border-[#10B981] shadow-[0_0_15px_rgba(16,185,129,0.28)] hover:bg-slate-800"
+                      : "bg-white border-[#10B981] shadow-[0_0_15px_rgba(16,185,129,0.22)] hover:bg-slate-50";
                     txPrefix = "+";
                   } else if (isBillTx) {
                     txColorStr = "text-[#1877F2]";
                     txBgBorderStr = isDarkMode ? "bg-blue-900/20 border-blue-500/30" : "bg-blue-50 border-blue-200";
                     txShadowStr = "drop-shadow-[0_0_12px_rgba(24,119,242,0.7)]";
+                    txCardBorderGlow = isDarkMode
+                      ? "bg-slate-800/50 border-[#1877F2] shadow-[0_0_15px_rgba(24,119,242,0.28)] hover:bg-slate-800"
+                      : "bg-white border-[#1877F2] shadow-[0_0_15px_rgba(24,119,242,0.22)] hover:bg-slate-50";
                     txPrefix = "-";
                   } else {
                     txColorStr = "text-orange-500";
                     txBgBorderStr = isDarkMode ? "bg-orange-900/20 border-orange-500/30" : "bg-orange-50 border-orange-200";
                     txShadowStr = "drop-shadow-[0_0_12px_rgba(249,115,22,0.7)]";
+                    txCardBorderGlow = isDarkMode
+                      ? "bg-slate-800/50 border-[#F97316] shadow-[0_0_15px_rgba(249,115,22,0.28)] hover:bg-slate-800"
+                      : "bg-white border-[#F97316] shadow-[0_0_15px_rgba(249,115,22,0.22)] hover:bg-slate-50";
                     txPrefix = "-";
                   }
 
                   return (
-                    <div key={tx?.id} className={`flex flex-col p-4 rounded-[1.5rem] border transition-all ${isDarkMode ? "bg-slate-800/50 border-slate-700 hover:bg-slate-800" : "bg-white border-slate-100 hover:bg-slate-50 shadow-sm"}`}>
+                    <div key={tx?.id} className={`flex flex-col p-4 rounded-[1.5rem] border transition-all ${txCardBorderGlow}`}>
                       
                       <div className="flex items-start justify-between w-full mb-3 gap-2">
                          <div className="flex items-start gap-3 flex-1 min-w-0">

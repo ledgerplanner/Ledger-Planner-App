@@ -1,79 +1,7 @@
-import React, { useState, useEffect, useRef } from "react";
-import { Mail, Lock, User, Loader2, AlertCircle, CheckCircle2, Eye, EyeOff, Fingerprint, ShieldCheck } from "lucide-react";
+import React, { useState, useEffect } from "react";
+import { Mail, Lock, User, Loader2, AlertCircle, CheckCircle2, Eye, EyeOff } from "lucide-react";
 import { auth } from "../firebase";
-import { sendPasswordResetEmail, signInWithEmailAndPassword } from "firebase/auth";
-
-const safeGetStorage = (key) => {
-  try {
-    if (typeof window === "undefined") return null;
-    return window.localStorage.getItem(key);
-  } catch (e) {
-    return null;
-  }
-};
-
-const safeSetStorage = (key, value) => {
-  try {
-    if (typeof window === "undefined") return;
-    window.localStorage.setItem(key, value);
-  } catch (e) {}
-};
-
-const safeRemoveStorage = (key) => {
-  try {
-    if (typeof window === "undefined") return;
-    window.localStorage.removeItem(key);
-  } catch (e) {}
-};
-
-// Lightweight on-device encoding/decoding for saved vault credentials
-const encodeVaultPayload = (emailStr, passwordStr) => {
-  try {
-    const raw = JSON.stringify({ email: emailStr.trim(), password: passwordStr });
-    return btoa(unescape(encodeURIComponent(raw)));
-  } catch (e) {
-    return "";
-  }
-};
-
-const decodeVaultPayload = (encodedStr) => {
-  try {
-    if (!encodedStr) return null;
-    const raw = decodeURIComponent(escape(atob(encodedStr)));
-    const parsed = JSON.parse(raw);
-    if (parsed && parsed.email && parsed.password) {
-      return { email: parsed.email.trim(), password: parsed.password };
-    }
-    return null;
-  } catch (e) {
-    return null;
-  }
-};
-
-// Base64 helpers for device passkey ID storage
-const bufferToBase64 = (buffer) => {
-  const bytes = new Uint8Array(buffer);
-  let binary = "";
-  for (let i = 0; i < bytes.byteLength; i++) {
-    binary += String.fromCharCode(bytes[i]);
-  }
-  return btoa(binary);
-};
-
-const base64ToBuffer = (base64) => {
-  const binary = atob(base64);
-  const bytes = new Uint8Array(binary.length);
-  for (let i = 0; i < binary.length; i++) {
-    bytes[i] = binary.charCodeAt(i);
-  }
-  return bytes.buffer;
-};
-
-const createRandomChallenge = () => {
-  const challenge = new Uint8Array(32);
-  window.crypto.getRandomValues(challenge);
-  return challenge;
-};
+import { sendPasswordResetEmail } from "firebase/auth";
 
 export default function Login({
   isAuthLoading,
@@ -96,11 +24,6 @@ export default function Login({
   const [showPassword, setShowPassword] = useState(false);
   const [isDarkMode, setIsDarkMode] = useState(false);
 
-  // Biometric Engine State Hooks
-  const [showEnrollmentModal, setShowEnrollmentModal] = useState(false);
-  const [isBiometricAuthenticating, setIsBiometricAuthenticating] = useState(false);
-  const pendingCredentialsRef = useRef({ email: "", password: "" });
-
   // === TIME-BASED DARK MODE ENGINE ===
   useEffect(() => {
     const checkTimeForTheme = () => {
@@ -116,166 +39,6 @@ export default function Login({
     const timer = setInterval(checkTimeForTheme, 60000);
     return () => clearInterval(timer);
   }, []);
-
-  // === SAVE CREDENTIALS + REGISTER REAL DEVICE FINGERPRINT / FACE ID ===
-  const storeDeviceCredential = async (userEmail, userPassword, displayName = "", requireNewPasskey = false) => {
-    const cleanEmail = userEmail.trim();
-    const encoded = encodeVaultPayload(cleanEmail, userPassword);
-
-    // If enrolling fresh, ask the device to register a real Face ID / Touch ID passkey first
-    if (requireNewPasskey) {
-      if (typeof window !== "undefined" && window.PublicKeyCredential && window.navigator?.credentials?.create) {
-        const userIdBytes = new TextEncoder().encode(cleanEmail).slice(0, 32);
-        const credential = await window.navigator.credentials.create({
-          publicKey: {
-            challenge: createRandomChallenge(),
-            rp: {
-              name: "Ledger Planner",
-              id: window.location.hostname
-            },
-            user: {
-              id: userIdBytes,
-              name: cleanEmail,
-              displayName: displayName || cleanEmail
-            },
-            pubKeyCredParams: [
-              { type: "public-key", alg: -7 },
-              { type: "public-key", alg: -257 }
-            ],
-            authenticatorSelection: {
-              authenticatorAttachment: "platform",
-              userVerification: "required"
-            },
-            timeout: 60000,
-            attestation: "none"
-          }
-        });
-
-        if (credential && credential.rawId) {
-          safeSetStorage("lp_passkey_cred_id", bufferToBase64(credential.rawId));
-        } else {
-          throw new Error("Fingerprint setup was not completed.");
-        }
-      } else {
-        throw new Error("Fingerprint / Face ID is not supported on this browser.");
-      }
-    }
-
-    if (encoded) {
-      safeSetStorage("lp_bio_vault", encoded);
-    }
-    safeSetStorage("lp_passkey_enrolled", "true");
-    safeSetStorage("lp_remembered_biometric_user", cleanEmail);
-
-    // Best-effort save to browser password store if supported
-    try {
-      if (typeof window !== "undefined" && window.navigator?.credentials && window.PasswordCredential) {
-        const cred = new window.PasswordCredential({
-          id: cleanEmail,
-          password: userPassword,
-          name: displayName || cleanEmail
-        });
-        await window.navigator.credentials.store(cred);
-      }
-    } catch (err) {
-      // Silently ignore when browser does not support PasswordCredential
-    }
-  };
-
-  // === REAL FINGERPRINT / FACE ID SCAN REQUIRED BEFORE SIGN-IN ===
-  const handleBiometricAuthExchange = async () => {
-    try {
-      setIsBiometricAuthenticating(true);
-      setAuthError("");
-
-      const savedVault = decodeVaultPayload(safeGetStorage("lp_bio_vault"));
-      const savedCredId = safeGetStorage("lp_passkey_cred_id");
-
-      if (!savedVault || !savedVault.email || !savedVault.password || !savedCredId) {
-        const rememberedEmail = safeGetStorage("lp_remembered_biometric_user");
-        if (rememberedEmail) {
-          setEmail(rememberedEmail);
-        }
-        setAuthError("Sign in with your email and password once on this device to link Fingerprint / Face ID.");
-        return;
-      }
-
-      if (typeof window === "undefined" || !window.PublicKeyCredential || !window.navigator?.credentials?.get) {
-        setAuthError("Fingerprint / Face ID is not supported on this browser.");
-        return;
-      }
-
-      // Always require a real device fingerprint / Face ID scan before unlocking the vault
-      const assertion = await window.navigator.credentials.get({
-        publicKey: {
-          challenge: createRandomChallenge(),
-          rpId: window.location.hostname,
-          allowCredentials: [
-            {
-              type: "public-key",
-              id: base64ToBuffer(savedCredId)
-            }
-          ],
-          userVerification: "required",
-          timeout: 60000
-        }
-      });
-
-      if (!assertion) {
-        setAuthError("Fingerprint verification was canceled.");
-        return;
-      }
-
-      // Scan verified — now sign in with the unlocked saved credentials
-      setEmail(savedVault.email);
-      setPassword(savedVault.password);
-
-      if (typeof window.navigator.vibrate === "function") {
-        window.navigator.vibrate(50);
-      }
-
-      await signInWithEmailAndPassword(auth, savedVault.email, savedVault.password);
-      safeSetStorage("lp_passkey_enrolled", "true");
-      safeSetStorage("lp_remembered_biometric_user", savedVault.email);
-    } catch (err) {
-      if (err?.code === "auth/wrong-password" || err?.code === "auth/invalid-credential") {
-        safeRemoveStorage("lp_bio_vault");
-        safeRemoveStorage("lp_passkey_cred_id");
-        safeRemoveStorage("lp_passkey_enrolled");
-        setAuthError("Your password changed. Please sign in with your new password to re-link Fingerprint.");
-      } else if (err?.name === "NotAllowedError") {
-        setAuthError("Fingerprint verification was canceled or failed. Please try again.");
-      } else {
-        setAuthError("Could not verify your fingerprint on this device. Please sign in with your email and password.");
-      }
-    } finally {
-      setIsBiometricAuthenticating(false);
-    }
-  };
-
-  // === ENROLL DEVICE BIOMETRICS ===
-  const handleEnrollDeviceBiometrics = async () => {
-    try {
-      const targetEmail = pendingCredentialsRef.current.email || email.trim();
-      const targetPassword = pendingCredentialsRef.current.password || password;
-      if (!targetEmail || !targetPassword) {
-        setShowEnrollmentModal(false);
-        return;
-      }
-      await storeDeviceCredential(targetEmail, targetPassword, firstName, true);
-      if (typeof window !== "undefined" && typeof window.navigator.vibrate === "function") {
-        window.navigator.vibrate([30, 50, 30]);
-      }
-      setShowEnrollmentModal(false);
-    } catch (err) {
-      setShowEnrollmentModal(false);
-      if (err?.name === "NotAllowedError") {
-        setAuthError("Fingerprint setup was canceled. You can link it next time you sign in.");
-      } else {
-        setAuthError("Could not link Fingerprint / Face ID on this device.");
-      }
-    }
-  };
 
   const handleForgotPassword = async () => {
     if (!email.trim()) {
@@ -302,28 +65,7 @@ export default function Login({
     }
   };
 
-  const handleInterceptedSubmit = async (e) => {
-    e.preventDefault();
-    const cleanEmail = email.trim();
-    const rawPassword = password;
-    pendingCredentialsRef.current = { email: cleanEmail, password: rawPassword };
-
-    await handleAuthSubmit(e);
-
-    if (auth.currentUser && cleanEmail && rawPassword) {
-      const hasVault = !!safeGetStorage("lp_bio_vault");
-      const hasPasskey = !!safeGetStorage("lp_passkey_cred_id");
-      if (safeGetStorage("lp_passkey_enrolled") === "true" && hasPasskey) {
-        // Keep saved vault fresh if already enrolled with a real passkey
-        await storeDeviceCredential(cleanEmail, rawPassword, firstName, false);
-      } else if (!hasVault || !hasPasskey) {
-        // Offer Fingerprint / Face ID setup after a confirmed sign-in on an unlinked device
-        setShowEnrollmentModal(true);
-      }
-    }
-  };
-
-  if (isAuthLoading || isBiometricAuthenticating) {
+  if (isAuthLoading) {
     return (
       <div className={`h-screen w-full max-w-full overflow-hidden flex justify-center items-center font-sans ${isDarkMode ? "bg-[#0F172A]" : "bg-[#F8FAFC]"}`}>
         <Loader2 className="animate-spin text-[#1877F2]" size={48} />
@@ -401,7 +143,7 @@ export default function Login({
           </div>
 
           {/* AUTH FORM */}
-          <form onSubmit={handleInterceptedSubmit} className="space-y-3 flex flex-col">
+          <form onSubmit={handleAuthSubmit} className="space-y-3 flex flex-col">
             
             {/* DYNAMIC ALERT BANNERS */}
             {authError && (
@@ -461,7 +203,7 @@ export default function Login({
               </div>
             </div>
             
-            {/* PASSWORD WITH FLEX GRID SYMMETRY BALANCING */}
+            {/* PASSWORD */}
             <div className="space-y-1">
               <div className="flex justify-between items-center pl-1 pr-1">
                 <label className={`text-[10px] font-black uppercase tracking-wider transition-colors ${isDarkMode ? "text-slate-500" : "text-slate-400"}`}>Password</label>
@@ -477,36 +219,24 @@ export default function Login({
                 )}
               </div>
 
-              <div className="flex items-center gap-2.5 w-full min-w-0">
-                <div className="relative flex-1 min-w-0">
-                  <input
-                    type={showPassword ? "text" : "password"}
-                    name="password"
-                    autoComplete={isLoginMode ? "current-password" : "new-password"}
-                    required={!resetEmailSent}
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    className={inputStyles}
-                    placeholder="••••••••"
-                  />
-                  <Lock className={`absolute left-4 top-1/2 -translate-y-1/2 ${isDarkMode ? "text-slate-500" : "text-slate-400"}`} size={18} />
-                  <button
-                    type="button"
-                    onClick={() => setShowPassword(!showPassword)}
-                    className={`absolute right-4 top-1/2 -translate-y-1/2 hover:text-[#1877F2] transition-colors ${isDarkMode ? "text-slate-500" : "text-slate-400"}`}
-                  >
-                    {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
-                  </button>
-                </div>
-
-                {/* PREMIUM BRANDED EXTERNAL BIOMETRIC ACTION CELL ANCHOR BUTTON */}
+              <div className="relative">
+                <input
+                  type={showPassword ? "text" : "password"}
+                  name="password"
+                  autoComplete={isLoginMode ? "current-password" : "new-password"}
+                  required={!resetEmailSent}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  className={inputStyles}
+                  placeholder="••••••••"
+                />
+                <Lock className={`absolute left-4 top-1/2 -translate-y-1/2 ${isDarkMode ? "text-slate-500" : "text-slate-400"}`} size={18} />
                 <button
                   type="button"
-                  onClick={handleBiometricAuthExchange}
-                  title="Sign in with Face ID, Touch ID, or Biometrics"
-                  className="w-[46px] h-[46px] shrink-0 rounded-2xl flex items-center justify-center text-white transition-all active:scale-95 hover:opacity-95 shadow-md bg-[#1877F2]"
+                  onClick={() => setShowPassword(!showPassword)}
+                  className={`absolute right-4 top-1/2 -translate-y-1/2 hover:text-[#1877F2] transition-colors ${isDarkMode ? "text-slate-500" : "text-slate-400"}`}
                 >
-                  <Fingerprint size={20} className="stroke-[2.5]" />
+                  {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
                 </button>
               </div>
             </div>
@@ -580,40 +310,6 @@ export default function Login({
           </form>
         </div>
       </div>
-
-      {/* PROGRESSIVE AUTH BIOMETRIC ENROLLMENT INTERCEPT DIALOG */}
-      {showEnrollmentModal && (
-        <div className="fixed inset-0 z-[300] flex items-center justify-center p-4 bg-black/60 backdrop-blur-md">
-          <div className={`w-full max-w-sm p-6 rounded-[2.2rem] shadow-2xl transition-colors ${isDarkMode ? "bg-[#1E293B] border border-slate-700" : "bg-white"}`}>
-            <div className="flex flex-col items-center text-center">
-              <div className="w-14 h-14 bg-blue-500/10 rounded-2xl flex items-center justify-center mb-4" style={{ color: "#1877F2" }}>
-                <ShieldCheck size={28} className="stroke-[2.5]" />
-              </div>
-              <h3 className={`text-xl font-black uppercase tracking-tight mb-2 ${isDarkMode ? "text-white" : "text-slate-900"}`}>Secure Your Vault</h3>
-              <p className={`text-xs font-bold leading-relaxed mb-6 ${isDarkMode ? "text-slate-400" : "text-slate-500"}`}>
-                Activate biometric verification so you can unlock Ledger Planner with Face ID or Touch ID on future visits.
-              </p>
-
-              <div className="flex gap-3 w-full">
-                <button
-                  type="button"
-                  onClick={() => setShowEnrollmentModal(false)}
-                  className={`flex-1 py-3.5 rounded-xl font-black text-xs uppercase tracking-widest transition-all active:scale-95 ${isDarkMode ? "bg-slate-800 text-slate-300 hover:bg-slate-700" : "bg-slate-100 text-slate-600 hover:bg-slate-200"}`}
-                >
-                  Skip
-                </button>
-                <button
-                  type="button"
-                  onClick={handleEnrollDeviceBiometrics}
-                  className="flex-1 py-3.5 rounded-xl font-black text-xs uppercase tracking-widest text-white shadow-lg transition-all active:scale-95 bg-[#1877F2] shadow-blue-500/20"
-                >
-                  Enable Touch
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
 
     </div>
   );
